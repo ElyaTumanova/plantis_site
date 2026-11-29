@@ -73,6 +73,55 @@ function plnt_express_product_plant_attribute_presets(): array {
     return $result;
 }
 
+/** Пресеты атрибутов для горшков и кашпо. */
+function plnt_express_product_pot_attribute_presets(): array {
+    $groups = array(
+        'base' => array(
+            array( 'type' => 'global', 'slug' => 'категория', 'visible' => false ),
+            array( 'type' => 'global', 'slug' => 'diametr', 'visible' => false ),
+            array( 'type' => 'global', 'slug' => 'форма', 'visible' => true ),
+            array( 'type' => 'global', 'slug' => 'material', 'visible' => true ),
+            array( 'type' => 'custom', 'name' => 'Размер', 'visible' => true ),
+            array( 'type' => 'global', 'slug' => 'объём', 'visible' => true ),
+            array( 'type' => 'global', 'slug' => 'teh-gorshok', 'visible' => true ),
+            array( 'type' => 'global', 'slug' => 'avtopoliv', 'visible' => true ),
+            array( 'type' => 'global', 'slug' => 'страна', 'visible' => true ),
+            array( 'type' => 'global', 'slug' => 'color', 'visible' => false ),
+        ),
+        'avtopoliv' => array(
+            array( 'type' => 'custom', 'name' => 'Посадочный объем при использовании системы полива', 'visible' => true ),
+            array( 'type' => 'custom', 'name' => 'Объем вставки для кашпо', 'visible' => true ),
+        ),
+        'technical_pot' => array(
+            array( 'type' => 'custom', 'name' => 'Объём горшка', 'visible' => true ),
+            array( 'type' => 'custom', 'name' => 'Размер технического горшка', 'visible' => true ),
+            array( 'type' => 'custom', 'name' => 'Объём технического горшка', 'visible' => true ),
+        ),
+    );
+    $available = array();
+    foreach ( (array) wc_get_attribute_taxonomies() as $attribute ) {
+        $slug = (string) $attribute->attribute_name;
+        $available[ $slug ] = wc_attribute_taxonomy_name( $slug );
+    }
+    foreach ( $groups as &$presets ) {
+        $resolved = array();
+        foreach ( $presets as $preset ) {
+            if ( 'custom' === $preset['type'] ) {
+                $resolved[] = $preset;
+            } elseif ( ! empty( $available[ $preset['slug'] ] ) && taxonomy_exists( $available[ $preset['slug'] ] ) ) {
+                $resolved[] = array(
+                    'type' => 'global',
+                    'taxonomy' => $available[ $preset['slug'] ],
+                    'visible' => $preset['visible'],
+                );
+            }
+        }
+        $presets = $resolved;
+    }
+    unset( $presets );
+    return $groups;
+}
+
 /** Префикс по выбранным категориям с учётом их родителей. */
 function plnt_express_product_sku_prefix( array $category_ids ): string {
     $prefixes = array(
@@ -151,75 +200,176 @@ function plnt_express_product_next_sku( string $prefix, array $category_ids ): a
 }
 
 /** Подсказка следующего артикула при изменении категории. */
+function plnt_express_product_check_nonce(): bool {
+    $nonce = isset( $_REQUEST['nonce'] ) && is_scalar( $_REQUEST['nonce'] )
+        ? sanitize_text_field( wp_unslash( $_REQUEST['nonce'] ) ) : '';
+    $is_invoice = (bool) wp_verify_nonce( $nonce, 'plnt_express_product_invoice' );
+    if ( ! $is_invoice && ! wp_verify_nonce( $nonce, 'plnt_express_product' ) ) {
+        wp_send_json_error( array( 'message' => 'Ошибка безопасности. Обновите страницу.' ), 403 );
+    }
+    return $is_invoice;
+}
+
 add_action( 'wp_ajax_plnt_express_suggest_sku', 'plnt_express_product_suggest_sku_ajax' );
 function plnt_express_product_suggest_sku_ajax(): void {
     if ( ! current_user_can( 'edit_products' ) ) {
         wp_send_json_error( array( 'message' => 'Недостаточно прав.' ), 403 );
     }
-    check_ajax_referer( 'plnt_express_product', 'nonce' );
+    plnt_express_product_check_nonce();
     $categories = plnt_express_product_term_ids( $_POST['categories'] ?? array(), 'product_cat' );
     $prefix = plnt_express_product_sku_prefix( $categories );
     $plant_root = get_term_by( 'slug', 'komnatnye-rasteniya', 'product_cat' );
     $plant_id = $plant_root && ! is_wp_error( $plant_root ) ? (int) $plant_root->term_id : 0;
     $is_plant = false;
+    $is_pot = false;
+    $pot_slugs = array( 'gorshki_i_kashpo', 'kashpo-treez', 'kashpo-lechuza' );
     foreach ( $categories as $id ) {
         if ( $plant_id && ( $id === $plant_id || in_array( $plant_id, array_map( 'intval', get_ancestors( $id, 'product_cat', 'taxonomy' ) ), true ) ) ) {
             $is_plant = true;
-            break;
+        }
+        foreach ( array_merge( array( $id ), array_map( 'intval', get_ancestors( $id, 'product_cat', 'taxonomy' ) ) ) as $term_id ) {
+            $term = get_term( $term_id, 'product_cat' );
+            if ( $term && ! is_wp_error( $term ) && in_array( $term->slug, $pot_slugs, true ) ) {
+                $is_pot = true;
+                break;
+            }
         }
     }
     if ( ! $prefix ) {
-        wp_send_json_success( array( 'prefix' => '', 'last' => '', 'next' => '', 'name' => '', 'isPlant' => $is_plant ) );
+        wp_send_json_success( array( 'prefix' => '', 'last' => '', 'next' => '', 'name' => '', 'isPlant' => $is_plant, 'isPot' => $is_pot ) );
     }
-    wp_send_json_success( array_merge( array( 'prefix' => $prefix, 'isPlant' => $is_plant ), plnt_express_product_next_sku( $prefix, $categories ) ) );
+    wp_send_json_success( array_merge( array( 'prefix' => $prefix, 'isPlant' => $is_plant, 'isPot' => $is_pot ), plnt_express_product_next_sku( $prefix, $categories ) ) );
 }
 
 add_action( 'admin_enqueue_scripts', 'plnt_express_product_enqueue' );
 
-function plnt_express_product_enqueue( string $hook ): void {
+/** Экспресс-форма доступна в списке товаров и при редактировании приходной накладной. */
+function plnt_express_product_is_admin_screen(): bool {
     $screen = get_current_screen();
 
-    if ( 'edit.php' !== $hook || ! $screen || 'product' !== $screen->post_type
-        || ! current_user_can( 'edit_products' ) || ! class_exists( 'WooCommerce' ) ) {
+    if ( ! $screen || ! current_user_can( 'edit_products' ) || ! class_exists( 'WooCommerce' ) ) {
+        return false;
+    }
+
+    if ( 'edit' === $screen->base && 'product' === $screen->post_type ) {
+        return true;
+    }
+
+    $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+
+    return 'plnt-pa-edit' === $page;
+}
+
+/** Рекомендованная цена продажи по настройкам ACF.
+ *
+ * @return float|null Цена или null, если подходящий диапазон не найден.
+ */
+function plnt_express_recommended_price( float $purchase_price ): ?float {
+
+    if ( $purchase_price < 0 || ! function_exists( 'get_field' ) ) {
+        return null;
+    }
+
+    $tiers = get_field( 'pricing_tiers', 'option' );
+
+    if ( ! is_array( $tiers ) || ! $tiers ) {
+        return null;
+    }
+
+    foreach ( $tiers as $tier ) {
+
+        $max_cost   = $tier['max_cost'] ?? '';
+        $multiplier = $tier['multiplier'] ?? '';
+        $extra      = $tier['extra'] ?? '';
+
+        // Коэффициент должен быть заполнен.
+        if ( ! is_numeric( $multiplier ) || (float) $multiplier < 0 ) {
+            continue;
+        }
+
+        // Пустая надбавка считается нулевой.
+        if ( $extra === '' || $extra === null ) {
+            $extra = 0;
+        }
+
+        if ( ! is_numeric( $extra ) || (float) $extra < 0 ) {
+            continue;
+        }
+
+        // Пустая граница — последний диапазон без ограничения.
+        if (
+            $max_cost !== '' &&
+            $max_cost !== null &&
+            ( ! is_numeric( $max_cost ) || $purchase_price >= (float) $max_cost )
+        ) {
+            continue;
+        }
+
+        $price = $purchase_price * (float) $multiplier + (float) $extra;
+
+        // Округляем вверх до 10 рублей.
+        return ceil( $price / 10 ) * 10;
+    }
+
+    return null;
+}
+
+$GLOBALS['plnt_express_pricing_tiers'] = array();
+
+add_action( 'acf/init', function () {
+
+    $pricing_tiers = get_field( 'pricing_tiers', 'option' );
+
+    $GLOBALS['plnt_express_pricing_tiers'] = is_array( $pricing_tiers )
+        ? array_values( $pricing_tiers )
+        : array();
+
+} );
+
+function plnt_express_product_enqueue( string $hook ): void {
+    if ( ! plnt_express_product_is_admin_screen() ) {
         return;
     }
 
     $script = 'assets/js/product-express-create.js';
     $style  = 'assets/css/product-express-create.css';
+    $script_path = get_theme_file_path( $script );
+    $style_path  = get_theme_file_path( $style );
 
     wp_enqueue_script( 'selectWoo' );
     wp_enqueue_style( 'select2' );
 
     wp_enqueue_script(
         'plnt-express-product',
-        get_template_directory_uri() . '/' . $script,
+        get_theme_file_uri( $script ),
         array( 'jquery', 'selectWoo' ),
-        filemtime( get_template_directory() . '/' . $script ),
+        filemtime( $script_path ),
         true
     );
 
     wp_localize_script( 'plnt-express-product', 'plntExpressProduct', array(
         'ajaxUrl'    => admin_url( 'admin-ajax.php' ),
-        'nonce'      => wp_create_nonce( 'plnt_express_product' ),
+        'nonce'      => wp_create_nonce( isset( $_GET['page'] ) && sanitize_key( wp_unslash( $_GET['page'] ) ) === 'plnt-pa-edit' ? 'plnt_express_product_invoice' : 'plnt_express_product' ),
+        'isInvoice'  => isset( $_GET['page'] ) && sanitize_key( wp_unslash( $_GET['page'] ) ) === 'plnt-pa-edit',
         'attributes' => plnt_express_product_attribute_choices(),
         'presetAttributes' => plnt_express_product_plant_attribute_presets(),
+        'potPresetAttributes' => plnt_express_product_pot_attribute_presets(),
+        'pricingTiers' => $GLOBALS['plnt_express_pricing_tiers'] ?? array(),
     ) );
 
     wp_enqueue_style(
         'plnt-express-product',
-        get_template_directory_uri() . '/' . $style,
-        array( 'select2' ),
-        filemtime( get_template_directory() . '/' . $style )
+        get_theme_file_uri( $style ),
+        array(), // Не блокируем CSS модалки из-за отсутствующей регистрации стиля select2.
+        filemtime( $style_path )
     );
 }
 
-/** Окно выводим только на странице списка товаров; кнопку рядом с заголовком ставит JS. */
-add_action( 'admin_footer-edit.php', 'plnt_express_product_render_modal' );
+/** Выводим одно и то же окно и в списке товаров, и в редакторе накладной. */
+add_action( 'admin_footer', 'plnt_express_product_render_modal' );
 
 function plnt_express_product_render_modal(): void {
-    $screen = get_current_screen();
-
-    if ( ! $screen || 'product' !== $screen->post_type || ! current_user_can( 'edit_products' ) ) {
+    if ( ! plnt_express_product_is_admin_screen() ) {
         return;
     }
     ?>
@@ -342,7 +492,7 @@ function plnt_express_product_search_terms(): void {
         wp_send_json_error( array( 'message' => 'Недостаточно прав.' ), 403 );
     }
 
-    check_ajax_referer( 'plnt_express_product', 'nonce' );
+    plnt_express_product_check_nonce();
 
     // sanitize_key() удаляет кириллицу; WooCommerce допускает кириллические ярлыки атрибутов.
     $taxonomy = isset( $_GET['taxonomy'] ) && is_string( $_GET['taxonomy'] )
@@ -405,7 +555,7 @@ function plnt_express_product_import_attributes(): void {
         wp_send_json_error( array( 'message' => 'Недостаточно прав.' ), 403 );
     }
 
-    check_ajax_referer( 'plnt_express_product', 'nonce' );
+    plnt_express_product_check_nonce();
 
     $ids = isset( $_POST['categories'] ) && is_array( $_POST['categories'] )
         ? array_map( 'absint', $_POST['categories'] )
@@ -491,7 +641,7 @@ function plnt_express_product_create_ajax(): void {
         wp_send_json_error( array( 'message' => 'Нет доступа к созданию товаров.' ), 403 );
     }
 
-    check_ajax_referer( 'plnt_express_product', 'nonce' );
+    $is_invoice = plnt_express_product_check_nonce();
 
     $name = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
     $sku  = isset( $_POST['sku'] ) ? wc_clean( wp_unslash( $_POST['sku'] ) ) : '';
@@ -609,9 +759,13 @@ function plnt_express_product_create_ajax(): void {
         }
         $product->set_attributes( $attributes );
 
-        // Пустое поле не меняет стандартные настройки наличия нового товара.
-        if ( null !== $stock_quantity ) {
-            $product->set_manage_stock( true );
+        // Управление запасами включено всегда; приход из накладной учтётся при её проведении.
+        $product->set_manage_stock( true );
+        if ( $is_invoice ) {
+            // Поступление в накладной не является начальным остатком товара.
+            $product->set_stock_quantity( 0 );
+            $product->set_stock_status( 'outofstock' );
+        } elseif ( null !== $stock_quantity ) {
             $product->set_stock_quantity( $stock_quantity );
             $product->set_stock_status( $stock_quantity > 0 ? 'instock' : 'outofstock' );
         }

@@ -40,20 +40,6 @@ body.plnt-express-open {
     height: min(820px, calc(100dvh - 40px));
 }
 
-/* Прокрутка второго шага — Атрибуты */
-
-.plnt-express-modal__dialog.is-attributes-step .plnt-express-modal__form {
-    flex: 1 1 0;
-    min-height: 0;
-}
-
-.plnt-express-modal__dialog.is-attributes-step .plnt-express-modal__content {
-    flex: 1 1 0;
-    height: 0;
-    min-height: 0;
-    overflow-y: auto;
-}
-
 .plnt-express-modal__header {
     display: flex;
     flex: 0 0 auto;

@@ -294,7 +294,9 @@ function wc_log_compare_after_save($product) {
         $lines[] = sprintf('%s: "%s" → "%s"', $label, wc_stringify($old), wc_stringify($new));
     }
     $summary = $lines ? ' | Изменения: ' . implode('; ', $lines) : '';
-    if ($context === 'purchase_invoice') {
+    // At invoice posting the invoice details are known. During product creation
+    // from the invoice modal there may be no saved invoice yet.
+    if ($context === 'purchase_invoice' && !empty($GLOBALS['wc_pa_invoice_logging'])) {
         $invoice = $GLOBALS['wc_pa_invoice_logging'];
 
         $summary .= sprintf(
@@ -460,8 +462,37 @@ function wc_has_meaningful_value($v) {
 }
 
 function wc_detect_context_for_product($id) {
-    if (!empty($GLOBALS['wc_pa_invoice_logging'])) return 'purchase_invoice';
-    if (!empty($GLOBALS['wc_context_per_id'][$id])) return $GLOBALS['wc_context_per_id'][$id];
+
+    if (!empty($GLOBALS['wc_pa_invoice_logging'])) {
+        return 'purchase_invoice';
+    }
+
+    if (wp_doing_ajax() && isset($_POST['action'])) {
+
+        $action = sanitize_key(wp_unslash($_POST['action']));
+
+        // Старый обработчик создания товара из накладной.
+        if ($action === 'plnt_pa_create_product') {
+            return 'purchase_invoice';
+        }
+
+        // Экспресс-создание товара из накладной.
+        if ($action === 'plnt_express_create_product') {
+
+            $nonce = isset($_POST['nonce']) && is_scalar($_POST['nonce'])
+                ? sanitize_text_field(wp_unslash($_POST['nonce']))
+                : '';
+
+            if (wp_verify_nonce($nonce, 'plnt_express_product_invoice')) {
+                return 'purchase_invoice';
+            }
+        }
+    }
+
+    if (!empty($GLOBALS['wc_context_per_id'][$id])) {
+        return $GLOBALS['wc_context_per_id'][$id];
+    }
+
     return $GLOBALS['wc_change_context'] ?? 'manual';
 }
 
@@ -470,7 +501,7 @@ function wc_context_label($ctx) {
         'manual' => 'Вручную',
         'import' => 'Импорт',
         'order'  => 'Заказ',
-        'purchase_invoice' => 'Приходная накладная',
+        'purchase_invoice' => 'Накладная',
     ][$ctx] ?? 'Вручную';
 }
 
