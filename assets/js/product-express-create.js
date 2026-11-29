@@ -7,8 +7,57 @@
         const $form = $('#plnt-express-form');
         const $dialog = $modal.find('.plnt-express-modal__dialog');
         const $attributes = $('#plnt-express-attributes');
+        // Закрываем выпадающие списки атрибутов при уходе мыши.
+        let $openAttributeSelect = null;
+        let attributeCloseTimer = null;
+
+        const attributeSelector =
+            '.plnt-express-modal__attribute-taxonomy, .plnt-express-modal__attribute-terms';
+
+        $attributes.on('select2:open', attributeSelector, function () {
+            clearTimeout(attributeCloseTimer);
+            $openAttributeSelect = $(this);
+        });
+
+        $attributes.on('select2:close', attributeSelector, function () {
+            if ($openAttributeSelect && $openAttributeSelect[0] === this) {
+                clearTimeout(attributeCloseTimer);
+                $openAttributeSelect = null;
+            }
+        });
+
+        $modal.on(
+            'mouseleave',
+            '.plnt-express-modal__attribute-row .select2-container, .select2-dropdown',
+            function () {
+                if (!$openAttributeSelect) {
+                    return;
+                }
+
+                clearTimeout(attributeCloseTimer);
+
+                attributeCloseTimer = setTimeout(function () {
+                    if (!$openAttributeSelect) {
+                        return;
+                    }
+
+                    const overField = $openAttributeSelect
+                        .next('.select2-container')
+                        .is(':hover');
+
+                    const overDropdown = $modal
+                        .find('.select2-container--open .select2-dropdown')
+                        .is(':hover');
+
+                    if (!overField && !overDropdown) {
+                        $openAttributeSelect[selectPlugin]('close');
+                    }
+                }, 100);
+            }
+        );
         const $categories = $('#plnt-express-categories');
         const $tags = $('#plnt-express-tags');
+        const $brands = $('#plnt-express-brands');
         const $error = $('#plnt-express-error');
         const $save = $('#plnt-express-save');
         const $next = $('#plnt-express-next');
@@ -18,7 +67,9 @@
         const attributeOptionsCache = Object.create(null);
         let busy = false;
         let importing = false;
+        let skuLookupPromise = null;
         let latestSkuRequest = 0;
+        let skuAutomaticallyFilled = false;
         let currentStep = 1;
         let $openButton;
 
@@ -51,6 +102,7 @@
         function goToStep(step) {
             currentStep = step;
             clearError();
+            $dialog.toggleClass('is-attributes-step', step === 2);
 
             $modal.find('select.select2-hidden-accessible').each(function () {
                 $(this)[selectPlugin]('close');
@@ -111,37 +163,69 @@
 
         function loadLatestSku() {
             const requestId = ++latestSkuRequest;
+            const categoryIds = values($categories);
             const $reference = $('#plnt-express-last-sku');
+            const $hint = $('#plnt-express-sku-hint');
             const $referenceName = $('#plnt-express-last-sku-name');
-
-            $reference.val('').attr('placeholder', 'Загружаем…');
+            $reference.text('Определяем…');
             $referenceName.text('');
-
-            $.ajax({
+            $hint.text('Определяем артикул по категориям…');
+            if (!categoryIds.length) {
+                $reference.text('Выберите категорию');
+                $hint.text('Автоматическая нумерация: P, G, L.');
+                skuLookupPromise = null;
+                return;
+            }
+            skuLookupPromise = $.ajax({
                 url: config.ajaxUrl,
-                method: 'GET',
+                method: 'POST',
                 dataType: 'json',
                 data: {
-                    action: 'plnt_express_last_sku',
+                    action: 'plnt_express_suggest_sku',
                     nonce: config.nonce,
+                    categories: categoryIds,
                 },
             }).done(function (response) {
-                if (requestId !== latestSkuRequest) {
-                    return;
-                }
-
+                if (requestId !== latestSkuRequest) return;
                 if (!response.success) {
-                    $reference.attr('placeholder', 'Не удалось загрузить');
+                    $hint.text('Не удалось определить артикул. Введите вручную.');
+                    $reference.text('—');
                     return;
                 }
-
-                const sku = response.data && response.data.sku || '';
-                const name = response.data && response.data.name || '';
-                $reference.val(sku).attr('placeholder', sku ? '' : 'Артикулы не найдены');
-                $referenceName.text(name ? 'Товар: ' + name : '');
+                const data = response.data || {};
+                $reference.text(data.last || (data.prefix ? 'Пока нет' : '—'));
+                $referenceName.text(data.name ? 'Последний товар: ' + data.name : '');
+                $referenceName.attr('title', data.name || '');
+                currentPlantCategory = Boolean(data.isPlant);
+                if (currentStep === 2) refreshPlantPresets();
+                $hint.text(data.prefix ? data.prefix + ' · следующий: ' + data.next : 'Артикул — вручную.');
+                if (data.next && (!$('#plnt-express-sku').val() || skuAutomaticallyFilled)) {
+                    $('#plnt-express-sku').val(data.next);
+                    skuAutomaticallyFilled = true;
+                } else if (!data.next && skuAutomaticallyFilled) {
+                    $('#plnt-express-sku').val('');
+                    skuAutomaticallyFilled = false;
+                }
             }).fail(function () {
                 if (requestId === latestSkuRequest) {
-                    $reference.attr('placeholder', 'Не удалось загрузить');
+                    $hint.text('Не удалось определить артикул. Введите вручную.');
+                    $reference.text('—');
+                }
+            });
+        }
+
+        let currentPlantCategory = false;
+        function refreshPlantPresets() {
+            if (!currentPlantCategory) return;
+            (config.presetAttributes || []).forEach(function (preset) {
+                if (preset.type === 'custom') {
+                    if (!findCustomAttributeRow(preset.name).length) {
+                        makeCustomAttributeRow(preset.name, preset.visible, true);
+                    }
+                } else if (preset.type === 'global' && preset.taxonomy) {
+                    if (!findAttributeRow(preset.taxonomy).length) {
+                        makeAttributeRow(preset.taxonomy, preset.visible);
+                    }
                 }
             });
         }
@@ -151,7 +235,7 @@
             $save.prop('disabled', state).text(state ? 'Сохраняем…' : 'Сохранить товар');
             $next.prop('disabled', state);
             $back.prop('disabled', state);
-            $('#plnt-express-import-attributes, #plnt-express-add-attribute').prop('disabled', state);
+            $('#plnt-express-import-attributes, #plnt-express-add-attribute, #plnt-express-add-custom-attribute').prop('disabled', state);
             $form.find('input, select').prop('disabled', state);
 
             if (!state) {
@@ -215,6 +299,11 @@
 
         initializeTermSelect($categories, 'product_cat', 'Поиск категорий…');
         initializeTermSelect($tags, 'product_tag', 'Поиск меток…');
+        if (!$brands.prop('disabled')) {
+            initializeTermSelect($brands, 'product_brand', 'Поиск брендов…');
+        }
+        $categories.on('change', loadLatestSku);
+        $('#plnt-express-sku').on('input', function () { skuAutomaticallyFilled = false; });
 
         // Загружаем значения глобального атрибута один раз, затем SelectWoo ищет локально.
         function loadAttributeTerms($row, taxonomy) {
@@ -302,7 +391,14 @@
             });
         }
 
-        function makeAttributeRow(taxonomy) {
+        function makeVisibilityField(visible) {
+            const $label = $('<label class="plnt-express-modal__attribute-visible"/>');
+            const $checkbox = $('<input type="checkbox" class="plnt-express-modal__attribute-visible-input"/>')
+                .prop('checked', visible !== false);
+            return $label.append($checkbox, $('<span/>').text('Отображать на странице'));
+        }
+
+        function makeAttributeRow(taxonomy, visible = true) {
             const $row = $('<div class="plnt-express-modal__attribute-row"/>');
             const $attributeField = $('<div class="plnt-express-modal__field"/>');
             const $termField = $('<div class="plnt-express-modal__field"/>');
@@ -314,7 +410,7 @@
             renderAttributeOptions($taxonomy);
             $attributeField.append($('<label/>').text('Атрибут'), $taxonomy);
             $termField.append($('<label/>').text('Значения'), $terms, $termStatus);
-            $row.append($attributeField, $termField, $remove);
+            $row.append($attributeField, $termField, makeVisibilityField(visible), $remove);
             $attributes.append($row);
 
             $taxonomy[selectPlugin]({
@@ -336,6 +432,27 @@
             }
 
             return $row;
+        }
+
+        function makeCustomAttributeRow(name = '', visible = true, preset = false) {
+            const $row = $('<div class="plnt-express-modal__attribute-row plnt-express-modal__attribute-row--custom"/>');
+            const $nameField = $('<div class="plnt-express-modal__field"/>');
+            const $valueField = $('<div class="plnt-express-modal__field"/>');
+            const $name = $('<input type="text" class="plnt-express-modal__custom-name" maxlength="100" placeholder="Название атрибута" aria-label="Название произвольного атрибута"/>').val(name);
+            const $value = $('<input type="text" class="plnt-express-modal__custom-value" maxlength="255" placeholder="Произвольное значение" aria-label="Значение произвольного атрибута"/>');
+            const $remove = $('<button type="button" class="plnt-express-modal__attribute-remove" aria-label="Удалить атрибут" title="Удалить атрибут"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>');
+            if (preset) $row.data('presetName', name);
+            $nameField.append($name);
+            $valueField.append($value);
+            $row.append($nameField, $valueField, makeVisibilityField(visible), $remove);
+            $attributes.append($row);
+            return $row;
+        }
+
+        function findCustomAttributeRow(name) {
+            return $attributes.children('.plnt-express-modal__attribute-row--custom').filter(function () {
+                return $(this).data('presetName') === name;
+            }).first();
         }
 
         function findAttributeRow(taxonomy) {
@@ -371,6 +488,10 @@
 
         $('#plnt-express-add-attribute').on('click', function () {
             makeAttributeRow('');
+        });
+
+        $('#plnt-express-add-custom-attribute').on('click', function () {
+            makeCustomAttributeRow();
         });
 
         $('#plnt-express-import-attributes').on('click', async function () {
@@ -456,14 +577,21 @@
         });
 
         function collectAttributes() {
-            const result = {};
+            const result = [];
 
             $attributes.children('.plnt-express-modal__attribute-row').each(function () {
-                const taxonomy = $(this).find('.plnt-express-modal__attribute-taxonomy').val();
-                const ids = values($(this).find('.plnt-express-modal__attribute-terms'));
-
-                if (taxonomy && ids.length) {
-                    result[taxonomy] = Array.from(new Set((result[taxonomy] || []).concat(ids)));
+                const $row = $(this);
+                const visible = $row.find('.plnt-express-modal__attribute-visible-input').prop('checked');
+                if ($row.hasClass('plnt-express-modal__attribute-row--custom')) {
+                    const name = String($row.find('.plnt-express-modal__custom-name').val() || '').trim();
+                    const value = String($row.find('.plnt-express-modal__custom-value').val() || '').trim();
+                    if (name && value) result.push({type: 'custom', name, value, visible});
+                } else {
+                    const taxonomy = $row.find('.plnt-express-modal__attribute-taxonomy').val();
+                    const ids = values($row.find('.plnt-express-modal__attribute-terms'));
+                    if (taxonomy && ids.length) {
+                        result.push({type: 'global', taxonomy, terms: [...new Set(ids)], visible});
+                    }
                 }
             });
 
@@ -472,6 +600,8 @@
 
         function resetForm() {
             $form[0].reset();
+            skuAutomaticallyFilled = false;
+            currentPlantCategory = false;
             loadLatestSku();
             $categories.val(null).trigger('change');
             $tags.val(null).trigger('change');
@@ -480,6 +610,7 @@
                 $(this)[selectPlugin]('destroy');
             });
             $attributes.empty();
+            $brands.val(null).trigger('change');
             $importStatus.text('');
             clearError();
             $('#plnt-express-success').prop('hidden', true);
@@ -487,10 +618,13 @@
             goToStep(1);
         }
 
-        $next.on('click', function () {
-            if (!busy && !importing && validateBasics()) {
-                goToStep(2);
+        $next.on('click', async function () {
+            if (busy || importing || !validateBasics()) return;
+            if (skuLookupPromise) {
+                try { await skuLookupPromise; } catch (ignored) { /* Поле SKU можно заполнить вручную. */ }
             }
+            goToStep(2);
+            refreshPlantPresets();
         });
 
         $back.on('click', function () {
@@ -533,12 +667,13 @@
                         action: 'plnt_express_create_product',
                         nonce: config.nonce,
                         name: $('#plnt-express-name').val(),
-                        slug: $('#plnt-express-slug').val(),
                         sku: $('#plnt-express-sku').val(),
                         stock: $('#plnt-express-stock').val(),
                         price: $('#plnt-express-price').val(),
                         categories: categories,
                         tags: values($tags),
+                        brands: values($brands),
+                        weight: $('#plnt-express-weight').val(),
                         attributes: JSON.stringify(collectAttributes()),
                     },
                 });
@@ -550,6 +685,7 @@
                 $('#plnt-express-edit-link').attr('href', response.data.editUrl);
                 $('#plnt-express-success-message').text('Статус: «Личное». ' + response.data.message);
                 $form.prop('hidden', true);
+                $dialog.removeClass('is-attributes-step');
                 $('#plnt-express-success').prop('hidden', false);
             } catch (error) {
                 showError(error.responseJSON && error.responseJSON.data && error.responseJSON.data.message

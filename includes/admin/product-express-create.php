@@ -29,8 +29,149 @@ function plnt_express_product_attribute_choices(): array {
 
 /** Проверка таксономий, доступных для выбора через поиск. */
 function plnt_express_product_allowed_taxonomy( string $taxonomy ): bool {
-    return in_array( $taxonomy, array( 'product_cat', 'product_tag' ), true )
+    return in_array( $taxonomy, array( 'product_cat', 'product_tag', 'product_brand' ), true )
         || ( taxonomy_exists( $taxonomy ) && (bool) wc_attribute_taxonomy_id_by_name( $taxonomy ) );
+}
+
+/** Пустые строки атрибутов, которые предлагаем для комнатных растений. */
+function plnt_express_product_plant_attribute_presets(): array {
+    $wanted = array(
+        array( 'type' => 'global', 'slug' => 'size', 'visible' => false ),
+        array( 'type' => 'global', 'slug' => 'poliv', 'visible' => true ),
+        array( 'type' => 'global', 'slug' => 'полив_фильтр', 'visible' => false ),
+        array( 'type' => 'global', 'slug' => 'vlazhnost', 'visible' => true ),
+        array( 'type' => 'global', 'slug' => 'svet', 'visible' => true ),
+        array( 'type' => 'global', 'slug' => 'фосвещение', 'visible' => false ),
+        array( 'type' => 'custom', 'name' => 'Высота растения', 'visible' => true ),
+        array( 'type' => 'custom', 'name' => 'Транспортировочный горшок', 'visible' => true ),
+        array( 'type' => 'global', 'slug' => 'для-пересадки', 'visible' => true ),
+        array( 'type' => 'global', 'slug' => 'country', 'visible' => true ),
+        array( 'type' => 'global', 'slug' => 'sadovnik', 'visible' => true ),
+    );
+    $available = array();
+
+    foreach ( (array) wc_get_attribute_taxonomies() as $attribute ) {
+        $slug = (string) $attribute->attribute_name;
+        $available[ $slug ] = wc_attribute_taxonomy_name( $slug );
+    }
+
+    $result = array();
+    foreach ( $wanted as $preset ) {
+        if ( 'custom' === $preset['type'] ) {
+            $result[] = $preset;
+            continue;
+        }
+        $slug = $preset['slug'];
+        if ( ! empty( $available[ $slug ] ) && taxonomy_exists( $available[ $slug ] ) ) {
+            $result[] = array(
+                'type'     => 'global',
+                'taxonomy' => $available[ $slug ],
+                'visible'  => $preset['visible'],
+            );
+        }
+    }
+    return $result;
+}
+
+/** Префикс по выбранным категориям с учётом их родителей. */
+function plnt_express_product_sku_prefix( array $category_ids ): string {
+    $prefixes = array(
+        'komnatnye-rasteniya' => 'P',
+        'gorshki_i_kashpo'   => 'G',
+        'ukhod'             => 'L',
+    );
+    $matches = array();
+
+    foreach ( $category_ids as $category_id ) {
+        $category_id = absint( $category_id );
+        $term = $category_id ? get_term( $category_id, 'product_cat' ) : null;
+        if ( ! $term || is_wp_error( $term ) ) {
+            continue;
+        }
+        $lineage = array_merge( array( $category_id ), array_map( 'intval', get_ancestors( $category_id, 'product_cat', 'taxonomy' ) ) );
+        foreach ( $lineage as $term_id ) {
+            $node = get_term( $term_id, 'product_cat' );
+            if ( $node && ! is_wp_error( $node ) && isset( $prefixes[ $node->slug ] ) ) {
+                $matches[ $prefixes[ $node->slug ] ] = true;
+            }
+        }
+    }
+
+    // Не угадываем префикс, если товар назначен одновременно в разные ветки.
+    return 1 === count( $matches ) ? (string) array_key_first( $matches ) : '';
+}
+
+/** Последний по дате артикул с нужным префиксом в соответствующей ветке категорий. */
+function plnt_express_product_next_sku( string $prefix, array $category_ids ): array {
+    global $wpdb;
+
+    $root_slug = array( 'P' => 'komnatnye-rasteniya', 'G' => 'gorshki_i_kashpo', 'L' => 'ukhod' )[ $prefix ] ?? '';
+    $root = $root_slug ? get_term_by( 'slug', $root_slug, 'product_cat' ) : false;
+    if ( ! $root || is_wp_error( $root ) ) {
+        return array( 'last' => '', 'next' => '', 'name' => '' );
+    }
+
+    $children = get_term_children( $root->term_id, 'product_cat' );
+    $children = is_wp_error( $children ) ? array() : $children;
+    $term_ids = array_merge( array( (int) $root->term_id ), array_map( 'intval', $children ) );
+    $placeholders = implode( ',', array_fill( 0, count( $term_ids ), '%d' ) );
+    $regexp = '^' . $prefix . '[0-9]+$';
+
+    // Запрашиваем именно товар с самой поздней датой создания и числовой частью артикула.
+    // Используем метаданные _sku, не меняя алгоритм артикула у других категорий.
+    $sql = "SELECT p.ID, m.meta_value AS sku, p.post_title
+            FROM {$wpdb->posts} p
+            INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_sku'
+            INNER JOIN {$wpdb->term_relationships} r ON r.object_id = p.ID
+            INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = r.term_taxonomy_id
+            WHERE p.post_type = 'product'
+              AND p.post_status IN ('publish', 'private', 'draft', 'pending', 'future')
+              AND tt.taxonomy = 'product_cat' AND tt.term_id IN ($placeholders)
+              AND m.meta_value REGEXP %s
+            ORDER BY
+                CAST(SUBSTRING(m.meta_value, 2) AS UNSIGNED) DESC,
+                p.ID DESC
+            LIMIT 1";
+    $args = array_merge( $term_ids, array( $regexp ) );
+    $latest = $wpdb->get_row( $wpdb->prepare( $sql, $args ) );
+
+    $last = $latest ? (string) $latest->sku : '';
+    $next_number = 1;
+    $width = 5;
+    if ( preg_match( '/^' . preg_quote( $prefix, '/' ) . '(\d+)/', $last, $parts ) ) {
+        $next_number = (int) $parts[1] + 1;
+        $width = max( 5, strlen( $parts[1] ) );
+    }
+
+    do {
+        $next = $prefix . str_pad( (string) $next_number++, $width, '0', STR_PAD_LEFT );
+    } while ( wc_get_product_id_by_sku( $next ) && $next_number < 10000000 );
+
+    return array( 'last' => $last, 'next' => $next, 'name' => $latest ? (string) $latest->post_title : '' );
+}
+
+/** Подсказка следующего артикула при изменении категории. */
+add_action( 'wp_ajax_plnt_express_suggest_sku', 'plnt_express_product_suggest_sku_ajax' );
+function plnt_express_product_suggest_sku_ajax(): void {
+    if ( ! current_user_can( 'edit_products' ) ) {
+        wp_send_json_error( array( 'message' => 'Недостаточно прав.' ), 403 );
+    }
+    check_ajax_referer( 'plnt_express_product', 'nonce' );
+    $categories = plnt_express_product_term_ids( $_POST['categories'] ?? array(), 'product_cat' );
+    $prefix = plnt_express_product_sku_prefix( $categories );
+    $plant_root = get_term_by( 'slug', 'komnatnye-rasteniya', 'product_cat' );
+    $plant_id = $plant_root && ! is_wp_error( $plant_root ) ? (int) $plant_root->term_id : 0;
+    $is_plant = false;
+    foreach ( $categories as $id ) {
+        if ( $plant_id && ( $id === $plant_id || in_array( $plant_id, array_map( 'intval', get_ancestors( $id, 'product_cat', 'taxonomy' ) ), true ) ) ) {
+            $is_plant = true;
+            break;
+        }
+    }
+    if ( ! $prefix ) {
+        wp_send_json_success( array( 'prefix' => '', 'last' => '', 'next' => '', 'name' => '', 'isPlant' => $is_plant ) );
+    }
+    wp_send_json_success( array_merge( array( 'prefix' => $prefix, 'isPlant' => $is_plant ), plnt_express_product_next_sku( $prefix, $categories ) ) );
 }
 
 add_action( 'admin_enqueue_scripts', 'plnt_express_product_enqueue' );
@@ -61,6 +202,7 @@ function plnt_express_product_enqueue( string $hook ): void {
         'ajaxUrl'    => admin_url( 'admin-ajax.php' ),
         'nonce'      => wp_create_nonce( 'plnt_express_product' ),
         'attributes' => plnt_express_product_attribute_choices(),
+        'presetAttributes' => plnt_express_product_plant_attribute_presets(),
     ) );
 
     wp_enqueue_style(
@@ -98,56 +240,56 @@ function plnt_express_product_render_modal(): void {
             <form id="plnt-express-form" class="plnt-express-modal__form">
                 <div class="plnt-express-modal__content">
                     <section class="plnt-express-modal__step" data-step="1" aria-label="Основные данные товара">
-                    <div class="plnt-express-modal__field">
-                        <label for="plnt-express-name">Название <span class="required">*</span></label>
-                        <input id="plnt-express-name" name="name" type="text" maxlength="200" required placeholder="Название товара">
-                    </div>
+                     <div class="plnt-express-modal__grid plnt-express-modal__grid--main">
+                         <div class="plnt-express-modal__field">
+                             <label for="plnt-express-name">Название <span class="required">*</span></label>
+                             <input id="plnt-express-name" name="name" type="text" maxlength="200" required placeholder="Название товара">
+                         </div>
+                         <div class="plnt-express-modal__field">
+                             <label for="plnt-express-price">Цена продажи, ₽ <span class="required">*</span></label>
+                             <input id="plnt-express-price" name="price" type="text" inputmode="decimal" required placeholder="0">
+                         </div>
+                         <div class="plnt-express-modal__field">
+                             <label for="plnt-express-cost">Цена закупки, ₽</label>
+                             <input id="plnt-express-cost" name="cost" type="text" inputmode="decimal" placeholder="0">
+                         </div>
+                         <div class="plnt-express-modal__field">
+                             <label for="plnt-express-stock">Количество</label>
+                             <input id="plnt-express-stock" name="stock" type="number" min="0" step="1" placeholder="0">
+                         </div>
+                     </div>
 
-                    <div class="plnt-express-modal__grid">
-                        <div class="plnt-express-modal__field">
-                            <label for="plnt-express-cost">Цена закупки, ₽</label>
-                            <input id="plnt-express-cost" name="cost" type="text" inputmode="decimal" placeholder="0">
-                            <span class="description">Пока только поле ввода, значение не сохраняется.</span>
-                        </div>
-                        <div class="plnt-express-modal__field">
-                            <label for="plnt-express-stock">Количество</label>
-                            <input id="plnt-express-stock" name="stock" type="number" min="0" step="1" placeholder="0">
-                            <span class="description">Если заполнено, включим учёт запасов и сохраним указанное количество.</span>
-                        </div>
-                    </div>
+                     <div class="plnt-express-modal__grid plnt-express-modal__grid--category">
+                         <div class="plnt-express-modal__field">
+                             <label for="plnt-express-categories">Категории <span class="required">*</span></label>
+                             <select id="plnt-express-categories" class="plnt-express-modal__search" multiple data-taxonomy="product_cat" aria-label="Поиск категорий"></select>
+                         </div>
+                     </div>
 
-                    <div class="plnt-express-modal__grid">
-                        <div class="plnt-express-modal__field">
-                            <label for="plnt-express-slug">URL (ярлык)</label>
-                            <input id="plnt-express-slug" name="slug" type="text" placeholder="Создаётся из названия, если не заполнен">
-                        </div>
-                        <div class="plnt-express-modal__field">
-                            <label for="plnt-express-sku">Артикул</label>
-                            <input id="plnt-express-sku" name="sku" type="text" placeholder="Артикул товара">
-                            <div class="plnt-express-modal__sku-reference">
-                                <label for="plnt-express-last-sku">Последний созданный артикул (справочно)</label>
-                                <input id="plnt-express-last-sku" type="text" readonly placeholder="Загружаем…" aria-describedby="plnt-express-last-sku-name">
-                                <span id="plnt-express-last-sku-name" class="description" aria-live="polite"></span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="plnt-express-modal__field">
-                        <label for="plnt-express-price">Цена продажи, ₽ <span class="required">*</span></label>
-                        <input id="plnt-express-price" name="price" type="text" inputmode="decimal" required placeholder="0">
-                    </div>
-
-                    <h3>Категории и метки</h3>
-                    <div class="plnt-express-modal__grid">
-                        <div class="plnt-express-modal__field">
-                            <label for="plnt-express-categories">Категории <span class="required">*</span></label>
-                            <select id="plnt-express-categories" class="plnt-express-modal__search" multiple data-taxonomy="product_cat" aria-label="Поиск категорий"></select>
-                        </div>
-                        <div class="plnt-express-modal__field">
-                            <label for="plnt-express-tags">Метки</label>
-                            <select id="plnt-express-tags" class="plnt-express-modal__search" multiple data-taxonomy="product_tag" aria-label="Поиск меток"></select>
-                        </div>
-                    </div>
+                     <div class="plnt-express-modal__grid plnt-express-modal__grid--details">
+                         <div class="plnt-express-modal__field">
+                             <label for="plnt-express-tags">Метки</label>
+                             <select id="plnt-express-tags" class="plnt-express-modal__search" multiple data-taxonomy="product_tag" aria-label="Поиск меток"></select>
+                         </div>
+                         <div class="plnt-express-modal__field">
+                             <label for="plnt-express-brands">Бренды</label>
+                             <select id="plnt-express-brands" class="plnt-express-modal__search" multiple data-taxonomy="product_brand" aria-label="Поиск брендов" <?php disabled( ! taxonomy_exists( 'product_brand' ) ); ?>></select>
+                         </div>
+                         <div class="plnt-express-modal__field plnt-express-modal__field--sku">
+                             <label for="plnt-express-sku">Артикул</label>
+                             <input id="plnt-express-sku" name="sku" type="text" placeholder="Выберите категорию">
+                             <span id="plnt-express-sku-hint" class="description" aria-live="polite">Для P, G и L артикул предлагается автоматически; его можно изменить.</span>
+                             <div class="plnt-express-modal__sku-reference">
+                                 <span class="plnt-express-modal__sku-reference-label">Последний артикул:</span>
+                                 <span id="plnt-express-last-sku" class="plnt-express-modal__sku-reference-value" aria-live="polite">Выберите категорию</span>
+                                 <span id="plnt-express-last-sku-name" class="description" aria-live="polite"></span>
+                             </div>
+                         </div>
+                         <div class="plnt-express-modal__field plnt-express-modal__field--weight">
+                             <label for="plnt-express-weight">Вес (кг)</label>
+                             <input id="plnt-express-weight" name="weight" type="text" inputmode="decimal" placeholder="0">
+                         </div>
+                     </div>
                     </section>
 
                     <section class="plnt-express-modal__step" data-step="2" aria-label="Атрибуты товара" hidden>
@@ -159,9 +301,10 @@ function plnt_express_product_render_modal(): void {
 
                     <div id="plnt-express-attributes" class="plnt-express-modal__attributes"></div>
                     <div class="plnt-express-modal__add-attribute-action">
-                        <button type="button" id="plnt-express-add-attribute" class="button">Добавить атрибут</button>
+                        <button type="button" id="plnt-express-add-attribute" class="button">Добавить из списка</button>
+                        <button type="button" id="plnt-express-add-custom-attribute" class="button">Добавить произвольный</button>
                     </div>
-                    <p class="description">Можно выбрать несколько значений каждого атрибута. После загрузки из категорий значения можно отредактировать вручную.</p>
+                    <p class="description">Для атрибутов из списка можно выбрать несколько значений. Произвольные атрибуты заполняются текстом. Галочка управляет отображением на странице товара.</p>
                     </section>
 
                     <div id="plnt-express-error" class="notice notice-error inline" role="alert" hidden></div>
@@ -213,7 +356,7 @@ function plnt_express_product_search_terms(): void {
     $search = isset( $_GET['search'] ) ? sanitize_text_field( wp_unslash( $_GET['search'] ) ) : '';
     // Для выбранного атрибута один раз отдаём все значения — поиск дальше локальный.
     $all_attribute_terms = isset( $_GET['all'] ) && '1' === (string) $_GET['all']
-        && ! in_array( $taxonomy, array( 'product_cat', 'product_tag' ), true );
+        && ! in_array( $taxonomy, array( 'product_cat', 'product_tag', 'product_brand' ), true );
     $terms  = get_terms( array(
         'taxonomy'   => $taxonomy,
         'hide_empty' => false,
@@ -296,7 +439,7 @@ function plnt_express_product_import_attributes(): void {
             $term_id  = absint( $row['term_id'] ?? 0 );
 
             if ( ! plnt_express_product_allowed_taxonomy( $taxonomy )
-                || in_array( $taxonomy, array( 'product_cat', 'product_tag' ), true ) ) {
+                || in_array( $taxonomy, array( 'product_cat', 'product_tag', 'product_brand' ), true ) ) {
                 continue;
             }
 
@@ -340,42 +483,6 @@ function plnt_express_product_term_ids( $raw, string $taxonomy ): array {
     return array_values( $result );
 }
 
-/** Последний по дате создания товар с заполненным артикулом (включая «Личное»). */
-add_action( 'wp_ajax_plnt_express_last_sku', 'plnt_express_product_last_sku_ajax' );
-
-function plnt_express_product_last_sku_ajax(): void {
-    if ( ! current_user_can( 'edit_products' ) ) {
-        wp_send_json_error( array( 'message' => 'Недостаточно прав.' ), 403 );
-    }
-
-    check_ajax_referer( 'plnt_express_product', 'nonce' );
-
-    $ids = get_posts( array(
-        'post_type'           => 'product',
-        'post_status'         => array( 'publish', 'private', 'draft', 'pending', 'future' ),
-        'posts_per_page'      => 1,
-        'fields'              => 'ids',
-        'orderby'             => array( 'date' => 'DESC', 'ID' => 'DESC' ),
-        'suppress_filters'    => false,
-        'no_found_rows'       => true,
-        'ignore_sticky_posts' => true,
-        'meta_query'          => array(
-            array(
-                'key'     => '_sku',
-                'value'   => '',
-                'compare' => '!=',
-            ),
-        ),
-    ) );
-
-    $product = $ids ? wc_get_product( (int) $ids[0] ) : false;
-
-    wp_send_json_success( array(
-        'sku'  => $product ? (string) $product->get_sku() : '',
-        'name' => $product ? (string) $product->get_name() : '',
-    ) );
-}
-
 /** Сохранение экспресс-товара; стандартные сохранения других товаров не меняем. */
 add_action( 'wp_ajax_plnt_express_create_product', 'plnt_express_product_create_ajax' );
 
@@ -387,9 +494,9 @@ function plnt_express_product_create_ajax(): void {
     check_ajax_referer( 'plnt_express_product', 'nonce' );
 
     $name = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
-    $slug = isset( $_POST['slug'] ) ? sanitize_title( wp_unslash( $_POST['slug'] ) ) : '';
     $sku  = isset( $_POST['sku'] ) ? wc_clean( wp_unslash( $_POST['sku'] ) ) : '';
     $price_raw = isset( $_POST['price'] ) ? wc_format_decimal( wp_unslash( $_POST['price'] ) ) : '';
+    $weight_raw = isset( $_POST['weight'] ) ? wc_format_decimal( wp_unslash( $_POST['weight'] ) ) : '';
     $stock_raw = isset( $_POST['stock'] ) && is_scalar( $_POST['stock'] )
         ? trim( (string) wp_unslash( $_POST['stock'] ) )
         : '';
@@ -409,15 +516,34 @@ function plnt_express_product_create_ajax(): void {
         }
     }
 
+    if ( '' !== $weight_raw && ( ! is_numeric( $weight_raw ) || (float) $weight_raw < 0 ) ) {
+        wp_send_json_error( array( 'message' => 'Укажите корректный вес.' ), 400 );
+    }
+
     if ( '' !== $sku && wc_get_product_id_by_sku( $sku ) ) {
         wp_send_json_error( array( 'message' => 'Товар с таким артикулом уже существует.' ), 409 );
     }
 
     $categories = plnt_express_product_term_ids( $_POST['categories'] ?? array(), 'product_cat' );
     $tags       = plnt_express_product_term_ids( $_POST['tags'] ?? array(), 'product_tag' );
+    $brands     = taxonomy_exists( 'product_brand' )
+        ? plnt_express_product_term_ids( $_POST['brands'] ?? array(), 'product_brand' ) : array();
 
     if ( ! $categories ) {
         wp_send_json_error( array( 'message' => 'Выберите хотя бы одну категорию товара.' ), 400 );
+    }
+
+    // Пересчитываем подсказку на сервере, если артикул не был введён вручную.
+    if ( '' === $sku ) {
+        $prefix = plnt_express_product_sku_prefix( $categories );
+        if ( $prefix ) {
+            $suggestion = plnt_express_product_next_sku( $prefix, $categories );
+            $sku = $suggestion['next'];
+        }
+    }
+
+    if ( '' !== $sku && wc_get_product_id_by_sku( $sku ) ) {
+        wp_send_json_error( array( 'message' => 'Артикул уже занят. Повторно выберите категорию или измените артикул.' ), 409 );
     }
 
     $raw_attributes = isset( $_POST['attributes'] ) && is_string( $_POST['attributes'] )
@@ -425,24 +551,43 @@ function plnt_express_product_create_ajax(): void {
         : array();
     $attributes = array();
 
-    foreach ( is_array( $raw_attributes ) ? $raw_attributes : array() as $taxonomy => $term_ids ) {
-        $taxonomy = sanitize_text_field( (string) $taxonomy );
-
-        if ( ! taxonomy_exists( $taxonomy ) || ! wc_attribute_taxonomy_id_by_name( $taxonomy ) ) {
+    foreach ( is_array( $raw_attributes ) ? $raw_attributes : array() as $row ) {
+        if ( ! is_array( $row ) ) {
             continue;
         }
 
-        $terms = plnt_express_product_term_ids( $term_ids, $taxonomy );
-
-        if ( ! $terms ) {
-            continue;
-        }
-
+        $type = isset( $row['type'] ) ? (string) $row['type'] : '';
+        $visible = ! empty( $row['visible'] );
         $attribute = new WC_Product_Attribute();
-        $attribute->set_id( (int) wc_attribute_taxonomy_id_by_name( $taxonomy ) );
-        $attribute->set_name( $taxonomy );
-        $attribute->set_options( $terms );
-        $attribute->set_visible( true );
+
+        if ( 'global' === $type ) {
+            $taxonomy = isset( $row['taxonomy'] ) ? sanitize_text_field( (string) $row['taxonomy'] ) : '';
+            if ( ! taxonomy_exists( $taxonomy ) || ! wc_attribute_taxonomy_id_by_name( $taxonomy ) ) {
+                continue;
+            }
+            $terms = plnt_express_product_term_ids( $row['terms'] ?? array(), $taxonomy );
+            if ( ! $terms ) {
+                continue;
+            }
+            $attribute->set_id( (int) wc_attribute_taxonomy_id_by_name( $taxonomy ) );
+            $attribute->set_name( $taxonomy );
+            $attribute->set_options( $terms );
+        } elseif ( 'custom' === $type ) {
+            $attribute_name = isset( $row['name'] ) && is_scalar( $row['name'] )
+                ? sanitize_text_field( (string) $row['name'] ) : '';
+            $attribute_value = isset( $row['value'] ) && is_scalar( $row['value'] )
+                ? sanitize_text_field( (string) $row['value'] ) : '';
+            if ( '' === $attribute_name || '' === $attribute_value ) {
+                continue;
+            }
+            $attribute->set_id( 0 );
+            $attribute->set_name( $attribute_name );
+            $attribute->set_options( array( $attribute_value ) );
+        } else {
+            continue;
+        }
+
+        $attribute->set_visible( $visible );
         $attribute->set_variation( false );
         $attribute->set_position( count( $attributes ) );
         $attributes[] = $attribute;
@@ -453,12 +598,15 @@ function plnt_express_product_create_ajax(): void {
     try {
         $product->set_name( $name );
         $product->set_status( 'private' );
-        $product->set_slug( '' !== $slug ? $slug : sanitize_title( $name ) );
+        $product->set_slug( sanitize_title( $name ) );
         $product->set_regular_price( $price_raw );
         $product->set_price( $price_raw );
         $product->set_sku( $sku );
         $product->set_category_ids( $categories );
         $product->set_tag_ids( $tags );
+        if ( '' !== $weight_raw ) {
+            $product->set_weight( $weight_raw );
+        }
         $product->set_attributes( $attributes );
 
         // Пустое поле не меняет стандартные настройки наличия нового товара.
@@ -469,6 +617,9 @@ function plnt_express_product_create_ajax(): void {
         }
 
         $product_id = (int) $product->save();
+        if ( $brands && taxonomy_exists( 'product_brand' ) ) {
+            wp_set_object_terms( $product_id, $brands, 'product_brand' );
+        }
     } catch ( Throwable $error ) {
         wp_send_json_error( array( 'message' => 'Не удалось создать товар: ' . $error->getMessage() ), 400 );
     }
@@ -481,11 +632,8 @@ function plnt_express_product_create_ajax(): void {
         && plnt_plant_cross_sell_is_plant( $product_id );
 
     if ( $is_plant ) {
-        // Добавление нового растения в кроссы выполняем только один раз.
-        if ( function_exists( 'plnt_plant_cross_sell_add_product' ) ) {
-            plnt_plant_cross_sell_add_product( $product_id );
-            unset( $GLOBALS['plnt_plant_cross_sell_add_queue'][ $product_id ] );
-        }
+        // Кросс-сейлы добавляются существующим обработчиком при переходе в статус «Личное».
+        // Очередь обрабатывается на shutdown после сохранения категорий и меток.
 
         // Это действие только для экспресс-создания. Обычный «Обновить» не запускает апсейлы.
         if ( function_exists( 'plnt_plant_upsell_update_product' ) ) {
@@ -498,7 +646,7 @@ function plnt_express_product_create_ajax(): void {
         'editUrl'  => get_edit_post_link( $product_id, '' ),
         'isPlant'  => $is_plant,
         'message'  => $is_plant
-            ? 'Товар создан. Кросс-сейлы и апсейлы обработаны.'
+            ? 'Товар создан. Апсейлы обработаны, кросс-сейлы будут добавлены штатным обработчиком.'
             : 'Товар создан. Связи растений не запускались.',
     ) );
 }
