@@ -504,9 +504,9 @@ function plnt_express_product_search_terms(): void {
     }
 
     $search = isset( $_GET['search'] ) ? sanitize_text_field( wp_unslash( $_GET['search'] ) ) : '';
-    // Для выбранного атрибута один раз отдаём все значения — поиск дальше локальный.
+    // Все метки и значения атрибутов можно загрузить разом для локального поиска.
     $all_attribute_terms = isset( $_GET['all'] ) && '1' === (string) $_GET['all']
-        && ! in_array( $taxonomy, array( 'product_cat', 'product_tag', 'product_brand' ), true );
+        && ! in_array( $taxonomy, array( 'product_cat', 'product_brand' ), true );
     $terms  = get_terms( array(
         'taxonomy'   => $taxonomy,
         'hide_empty' => false,
