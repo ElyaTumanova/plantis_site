@@ -162,41 +162,7 @@ function plnt_plant_links_update_category_attributes( int $product_id ) {
         return new WP_Error( 'no_product', 'Товар не найден.' );
     }
 
-    // Учитываем назначенные категории и их родителей.
-    $category_ids = array();
-
-    foreach ( $product->get_category_ids( 'edit' ) as $category_id ) {
-        $category_ids[] = (int) $category_id;
-        $category_ids = array_merge( $category_ids, array_map(
-            'intval', get_ancestors( (int) $category_id, 'product_cat', 'taxonomy' )
-        ) );
-    }
-
-    $configured = array();
-
-    foreach ( array_unique( $category_ids ) as $category_id ) {
-        $rows = get_term_meta( $category_id, 'plnt_plant_category_attributes', true );
-
-        foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-            if ( ! is_array( $row ) ) {
-                continue;
-            }
-
-            $taxonomy = (string) ( $row['taxonomy'] ?? '' );
-            $term_id  = absint( $row['term_id'] ?? 0 );
-
-            if ( ! $term_id || ! taxonomy_exists( $taxonomy )
-                || ! wc_attribute_taxonomy_id_by_name( $taxonomy ) ) {
-                continue;
-            }
-
-            $term = get_term( $term_id, $taxonomy );
-
-            if ( $term && ! is_wp_error( $term ) ) {
-                $configured[ $taxonomy ][ $term_id ] = $term_id;
-            }
-        }
-    }
+    $configured = plnt_get_category_attributes( $product->get_category_ids( 'edit' ) );
 
     if ( ! $configured ) {
         return 'В категориях нет настроенных атрибутов. Товар не изменён.';

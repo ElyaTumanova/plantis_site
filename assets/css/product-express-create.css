@@ -36,8 +36,13 @@ body.plnt-express-open {
     box-shadow: 0 24px 75px rgba(0, 0, 0, .24);
 }
 
+.plnt-express-modal__dialog.is-attributes-step {
+    height: min(820px, calc(100dvh - 40px));
+}
+
 .plnt-express-modal__header {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     gap: 14px;
     padding: 19px 24px;
@@ -46,6 +51,7 @@ body.plnt-express-open {
 
 .plnt-express-modal__steps {
     display: flex;
+    flex: 0 0 auto;
     gap: 20px;
     padding: 12px 24px;
     border-bottom: 1px solid #e0e4e7;
@@ -120,15 +126,20 @@ body.plnt-express-open {
 
 .plnt-express-modal__form {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     overflow: hidden;
     min-height: 0;
 }
 
 .plnt-express-modal__content {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
-    padding: 22px 24px 25px;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px 20px 18px;
 }
 
 .plnt-express-modal__content h3 {
@@ -139,7 +150,7 @@ body.plnt-express-open {
 }
 
 .plnt-express-modal__step[data-step="2"] > h3:first-child {
-    margin-top: 0;
+    margin: 0 0 10px;
     padding-top: 0;
     border-top: 0;
 }
@@ -147,14 +158,42 @@ body.plnt-express-open {
 .plnt-express-modal__grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 17px;
-    margin-top: 16px;
+    gap: 12px;
+    margin-top: 0;
+}
+
+.plnt-express-modal__grid--main {
+    grid-template-columns: minmax(0, 3fr) repeat(3, minmax(0, 1fr));
+}
+
+.plnt-express-modal__grid--category {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.plnt-express-modal__grid--details {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 350px) 85px;
+}
+
+.plnt-express-modal__field--sku,
+#plnt-express-sku {
+    max-width: 350px;
+}
+
+.plnt-express-modal__field--weight,
+#plnt-express-weight {
+    width: 85px;
+    max-width: 85px;
+}
+
+.plnt-express-modal__step[data-step="1"] {
+    display: grid;
+    gap: 11px;
 }
 
 .plnt-express-modal__field {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 5px;
     min-width: 0;
     margin: 0;
 }
@@ -168,8 +207,8 @@ body.plnt-express-open {
 .plnt-express-modal__field > select {
     width: 100%;
     max-width: none;
-    min-height: 42px;
-    padding: 7px 11px;
+    min-height: 38px;
+    padding: 6px 10px;
     box-sizing: border-box;
     font-size: 14px;
 }
@@ -182,38 +221,32 @@ body.plnt-express-open {
 
 .plnt-express-modal__sku-reference {
     display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin-top: 8px;
-}
-
-.plnt-express-modal__sku-reference label {
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    margin-top: 2px;
     color: #646970;
     font-size: 12px;
+    line-height: 1.35;
 }
 
-.plnt-express-modal__sku-reference input {
-    width: 100%;
-    max-width: none;
-    min-height: 36px;
-    padding: 6px 11px;
-    border-color: #dcdcde;
-    background: #f6f7f7;
-    color: #50575e;
-    font-size: 13px;
-    cursor: text;
+.plnt-express-modal__sku-reference-label {
+    color: #646970;
+}
+
+.plnt-express-modal__sku-reference-value {
+    color: #1d2327;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    user-select: text;
 }
 
 .plnt-express-modal__sku-reference .description {
+    flex-basis: 100%;
+    overflow: hidden;
     margin: 0;
-}
-
-.plnt-express-modal__content > .plnt-express-modal__field + .plnt-express-modal__field {
-    margin-top: 16px;
-}
-
-.plnt-express-modal__content > .plnt-express-modal__grid + .plnt-express-modal__field {
-    margin-top: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .plnt-express-modal .select2-container {
@@ -231,7 +264,7 @@ body.plnt-express-open {
 }
 
 .plnt-express-modal .select2-container .select2-selection {
-    min-height: 42px;
+    min-height: 38px;
     border-color: #8c8f94;
     border-radius: 4px;
 }
@@ -244,6 +277,8 @@ body.plnt-express-open {
 }
 
 .plnt-express-modal .select2-container--default .select2-selection--multiple .select2-selection__choice {
+    height: fit-content;
+    align-self: center;
     margin: 0;
     padding: 3px 8px;
     border: 1px solid #c3d8ed;
@@ -266,12 +301,16 @@ body.plnt-express-open {
 
 .plnt-express-modal__attributes {
     display: grid;
-    gap: 10px;
-    margin-top: 17px;
+    gap: 7px;
+    margin-top: 12px;
 }
 
 .plnt-express-modal__add-attribute-action {
-    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
 }
 
 .plnt-express-modal__term-status {
@@ -280,24 +319,111 @@ body.plnt-express-open {
 
 .plnt-express-modal__attribute-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 34px;
-    align-items: start;
-    gap: 12px;
-    padding: 14px;
-    border: 1px solid #dcdcde;
+    grid-template-columns: minmax(170px, 1fr) minmax(0, 2fr) max-content 32px;
+    align-items: center;
+    gap: 9px;
     border-radius: 6px;
-    background: #f8f9fa;
+}
+
+.plnt-express-modal__attribute-visible {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: #50575e;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.plnt-express-modal__attribute-visible input {
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+}
+
+.plnt-express-modal__attribute-row--custom .plnt-express-modal__field > input {
+    width: 100%;
+    height: 38px;
+    min-height: 38px;
+    box-sizing: border-box;
+}
+
+.plnt-express-modal__attribute-row .plnt-express-modal__field > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.plnt-express-modal__attribute-row > .plnt-express-modal__field {
+    align-self: center;
+    gap: 0;
+}
+
+.plnt-express-modal__attribute-row .plnt-express-modal__term-status:empty {
+    display: none;
+}
+
+.plnt-express-modal__attribute-row .plnt-express-modal__term-status:not(:empty) {
+    margin-top: 4px;
+}
+
+.plnt-express-modal__attribute-row .select2-container .select2-selection {
+    min-height: 38px;
+}
+
+.plnt-express-modal__attribute-row .select2-container--default .select2-selection--single {
+    height: 38px;
+}
+
+.plnt-express-modal__attribute-row .select2-container--default .select2-selection--single .select2-selection__rendered {
+    line-height: 36px;
+}
+
+.plnt-express-modal__attribute-row .select2-container--default .select2-selection--single .select2-selection__arrow {
+    height: 36px;
+    top: 0;
+}
+
+.plnt-express-modal__attribute-row .select2-container--default .select2-selection--multiple .select2-selection__rendered {
+    align-items: center;
+    min-height: 36px;
+    box-sizing: border-box;
+    padding: 3px;
+}
+
+.plnt-express-modal__attribute-row .select2-container--default .select2-selection--multiple .select2-selection__choice {
+    height: fit-content;
+    padding: 2px 6px;
+    font-size: 12px;
+}
+
+.plnt-express-modal__attribute-row .select2-search--inline {
+    display: flex;
+    align-items: center;
+    min-height: 26px;
+    margin: 0 !important;
+}
+
+.plnt-express-modal__attribute-row .select2-search--inline .select2-search__field {
+    height: 24px;
+    min-height: 24px;
+    margin: 0;
 }
 
 .plnt-express-modal__attribute-remove {
-    align-self: start;
+    align-self: center;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
-    margin-top: 25px;
-    padding: 8px;
+    width: 32px;
+    height: 32px;
+    margin-top: 0;
+    padding: 7px;
     border: 1px solid #f1c9ca;
     border-radius: 7px;
     background: #fff;
@@ -334,11 +460,12 @@ body.plnt-express-open {
 
 .plnt-express-modal__footer {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 16px;
-    padding: 17px 24px;
+    padding: 11px 20px;
     border-top: 1px solid #e0e4e7;
     background: #fff;
     color: #646970;
@@ -383,6 +510,11 @@ body.plnt-express-open {
         border-radius: 0;
     }
 
+    .plnt-express-modal__dialog.is-attributes-step {
+        height: 100dvh;
+        max-height: 100dvh;
+    }
+
     .plnt-express-modal__header,
     .plnt-express-modal__steps,
     .plnt-express-modal__content,
@@ -392,13 +524,35 @@ body.plnt-express-open {
     }
 
     .plnt-express-modal__grid,
-    .plnt-express-modal__attribute-row {
+    .plnt-express-modal__grid--main,
+    .plnt-express-modal__grid--category,
+    .plnt-express-modal__grid--details {
         grid-template-columns: minmax(0, 1fr);
     }
 
+    .plnt-express-modal__attribute-row {
+        grid-template-columns: minmax(0, 1fr) 32px;
+    }
+
+    .plnt-express-modal__attribute-row .plnt-express-modal__field:first-child {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .plnt-express-modal__attribute-row .plnt-express-modal__field:nth-child(2) {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+
+    .plnt-express-modal__attribute-visible {
+        grid-column: 1 / -1;
+        grid-row: 3;
+    }
+
     .plnt-express-modal__attribute-remove {
-        justify-self: end;
-        margin-top: 0;
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: center;
     }
 
     .plnt-express-modal__footer {

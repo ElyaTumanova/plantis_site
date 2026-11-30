@@ -36,6 +36,64 @@ function plnt_category_attrs_get_attributes(): array {
     return $attributes;
 }
 
+/**
+ * Атрибуты, настроенные у категорий и их родителей.
+ * Возвращает [taxonomy => [term_id, ...]] без изменения товаров.
+ */
+function plnt_get_category_attributes( array $category_ids ): array {
+    $all_category_ids = array();
+
+    foreach ( array_unique( array_map( 'absint', $category_ids ) ) as $category_id ) {
+        $category = $category_id ? get_term( $category_id, 'product_cat' ) : null;
+
+        if ( ! $category || is_wp_error( $category ) ) {
+            continue;
+        }
+
+        $all_category_ids[ $category_id ] = $category_id;
+
+        foreach ( get_ancestors( $category_id, 'product_cat', 'taxonomy' ) as $parent_id ) {
+            $parent_id = absint( $parent_id );
+
+            if ( $parent_id ) {
+                $all_category_ids[ $parent_id ] = $parent_id;
+            }
+        }
+    }
+
+    $allowed    = plnt_category_attrs_get_attributes();
+    $configured = array();
+
+    foreach ( $all_category_ids as $category_id ) {
+        $rows = get_term_meta( $category_id, 'plnt_plant_category_attributes', true );
+
+        foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+            if ( ! is_array( $row ) ) {
+                continue;
+            }
+
+            $taxonomy = sanitize_text_field( (string) ( $row['taxonomy'] ?? '' ) );
+            $term_id  = absint( $row['term_id'] ?? 0 );
+
+            if ( ! $term_id || ! isset( $allowed[ $taxonomy ] ) ) {
+                continue;
+            }
+
+            $term = get_term( $term_id, $taxonomy );
+
+            if ( $term && ! is_wp_error( $term ) ) {
+                $configured[ $taxonomy ][ $term_id ] = $term_id;
+            }
+        }
+    }
+
+    foreach ( $configured as $taxonomy => $term_ids ) {
+        $configured[ $taxonomy ] = array_values( $term_ids );
+    }
+
+    return $configured;
+}
+
 add_action( 'admin_enqueue_scripts', 'plnt_category_attrs_enqueue_assets' );
 
 function plnt_category_attrs_enqueue_assets( string $hook ): void {
