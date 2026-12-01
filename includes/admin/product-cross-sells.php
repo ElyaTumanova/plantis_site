@@ -56,7 +56,7 @@ function plnt_plant_cross_sell_is_plant( int $product_id ): bool {
 }
 
 /**
- * Найти первую подходящую группу. Категории и метки внутри группы — условие ИЛИ.
+ * Найти первую подходящую группу. Категории и метки внутри группы — условие И, пустые поля не учитываются.
  *
  * @return string|null Постоянный идентификатор группы.
  */
@@ -72,7 +72,9 @@ function plnt_plant_cross_sell_product_group_id( int $product_id ): ?string {
         $group_categories = array_map( 'absint', (array) ( $group['categories'] ?? array() ) );
         $group_tags       = array_map( 'absint', (array) ( $group['tags'] ?? array() ) );
 
-        if ( array_intersect( $categories, $group_categories ) || array_intersect( $tags, $group_tags ) ) {
+        if ( ( $group_categories || $group_tags )
+            && ( ! $group_categories || array_intersect( $categories, $group_categories ) )
+            && ( ! $group_tags || array_intersect( $tags, $group_tags ) ) ) {
             return (string) $group['id'];
         }
     }
@@ -111,7 +113,7 @@ function plnt_plant_cross_sell_group_product_ids( string $group_id ): array {
         return array();
     }
 
-    $matching_terms = array( 'relation' => 'OR' );
+    $matching_terms = array( 'relation' => 'AND' );
 
     if ( $categories ) {
         $matching_terms[] = array(

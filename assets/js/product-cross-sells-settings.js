@@ -33,6 +33,9 @@
         function ownerOfTerm(select, termId) {
             const currentRow = select.closest('.plnt-link-group');
             const taxonomy = select.dataset.taxonomy;
+            if (taxonomy === 'categories') {
+                return '';
+            }
             let owner = '';
 
             rows().each(function () {
@@ -323,6 +326,21 @@
             markDirty();
         });
 
+        $groups.on('click', '.plnt-link-group__toggle', function () {
+            const row = this.closest('.plnt-link-group');
+            const expanded = this.getAttribute('aria-expanded') !== 'true';
+
+            this.setAttribute('aria-expanded', String(expanded));
+            this.querySelector('.dashicons').classList.toggle('dashicons-arrow-down-alt2', expanded);
+            this.querySelector('.dashicons').classList.toggle('dashicons-arrow-right-alt2', !expanded);
+
+            $(row).children('.plnt-link-group__fields, .plnt-link-group__footer, .plnt-link-group__maintenance')
+                .toggle(expanded);
+            if (!expanded) {
+                closeDropdowns();
+            }
+        });
+
         $groups.sortable({
             items: '> .plnt-link-group',
             handle: '.plnt-link-group__handle',
@@ -336,11 +354,14 @@
         });
 
         $form.on('submit', function (event) {
-            const used = {categories: new Set(), tags: new Set()};
+            const used = {tags: new Set()};
             let duplicate = false;
 
             rows().find('select.plnt-link-group__terms').each(function () {
                 const taxonomy = this.dataset.taxonomy;
+                if (taxonomy !== 'tags') {
+                    return;
+                }
 
                 Array.from(this.selectedOptions).forEach(function (option) {
                     if (used[taxonomy].has(option.value)) {
@@ -353,7 +374,7 @@
 
             if (duplicate) {
                 event.preventDefault();
-                window.alert('Категория или метка выбрана в нескольких группах.');
+                window.alert('Метка выбрана в нескольких группах.');
             }
         });
 
