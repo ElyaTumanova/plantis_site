@@ -5,6 +5,22 @@
 (function () {
     'use strict';
 
+    // Поиск по категориям и меткам; стандартная отправка GET-формы сохраняется.
+    if (window.jQuery) {
+        const $ = window.jQuery;
+        const selectMethod = $.fn.selectWoo ? 'selectWoo' : ($.fn.select2 ? 'select2' : null);
+        if (selectMethod) {
+            [ '#plnt-signals-category', '#plnt-signals-tag' ].forEach((selector) => {
+                const $field = $(selector);
+                if (!$field.length) return;
+                $field[selectMethod]({
+                    width: '200px',
+                    minimumResultsForSearch: 0,
+                });
+            });
+        }
+    }
+
     document.querySelectorAll('.plnt-signals-restart-backfill').forEach((form) => {
         form.addEventListener('submit', (event) => {
             if (!window.confirm('Повторно обработать всю историю заказов? Расчёт может быть длительным.')) {

@@ -46,7 +46,9 @@ add_action( 'admin_menu', function () {
             if ( 'css' === $extension ) {
                 wp_enqueue_style( 'plnt-signals-admin', $url, array(), $version );
             } else {
-                wp_enqueue_script( 'plnt-signals-admin', $url, array(), $version, true );
+                wp_enqueue_script( 'selectWoo' );
+                wp_enqueue_style( 'select2' );
+                wp_enqueue_script( 'plnt-signals-admin', $url, array( 'jquery', 'selectWoo' ), $version, true );
                 wp_localize_script( 'plnt-signals-admin', 'plntSignalsAdmin', array(
                     'ajaxUrl' => admin_url( 'admin-ajax.php' ),
                     'nonce'   => wp_create_nonce( 'plnt_signals_product' ),
@@ -88,6 +90,28 @@ function plnt_signals_category_ids() {
     }
 
     return array_merge( array( (int) $category->term_id ), array_map( 'intval', $children ) );
+}
+
+/** Дерево категорий: родитель всегда расположен перед своими потомками. */
+function plnt_signals_category_tree( array $terms ): array {
+    $by_parent = array();
+    $included = array();
+    foreach ( $terms as $term ) {
+        $included[ (int) $term->term_id ] = true;
+    }
+    foreach ( $terms as $term ) {
+        $parent = isset( $included[ (int) $term->parent ] ) ? (int) $term->parent : 0;
+        $by_parent[ $parent ][] = $term;
+    }
+    $rows = array();
+    $walk = static function ( int $parent, int $depth ) use ( &$walk, &$rows, $by_parent ): void {
+        foreach ( $by_parent[ $parent ] ?? array() as $term ) {
+            $rows[] = array( 'term' => $term, 'depth' => $depth );
+            $walk( (int) $term->term_id, $depth + 1 );
+        }
+    };
+    $walk( 0, 0 );
+    return $rows;
 }
 
 function plnt_signals_is_plant( $product_id ) {
@@ -1042,11 +1066,8 @@ function plnt_signals_render_page() {
             <select id="plnt-signals-category" name="product_cat_filter">
                 <option value="0">Все категории</option>
                 <?php if ( ! is_wp_error( $categories ) ) : ?>
-                    <?php foreach ( $categories as $term ) : ?>
-                        <?php
-                        $depth = count( array_intersect( $root_ids, get_ancestors( $term->term_id, 'product_cat', 'taxonomy' ) ) );
-                        ?>
-                        <option value="<?php echo esc_attr( $term->term_id ); ?>" <?php selected( $category, $term->term_id ); ?>><?php echo esc_html( str_repeat( '— ', $depth ) . $term->name ); ?></option>
+                    <?php foreach ( plnt_signals_category_tree( $categories ) as $row ) : ?>
+                        <option value="<?php echo esc_attr( $row['term']->term_id ); ?>" <?php selected( $category, $row['term']->term_id ); ?>><?php echo esc_html( str_repeat( '— ', $row['depth'] ) . $row['term']->name ); ?></option>
                     <?php endforeach; ?>
                 <?php endif; ?>
             </select>

@@ -76,6 +76,16 @@
     max-width: 250px;
 }
 
+.plnt-signals-filters .select2-container {
+    min-width: 170px;
+    max-width: 250px;
+}
+
+.plnt-signals-filters .select2-container .select2-selection--single {
+    min-height: 32px;
+    border-color: #8c8f94;
+}
+
 .plnt-signals-total {
     margin-left: auto;
     color: #646970;
