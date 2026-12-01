@@ -5,21 +5,109 @@
 (function () {
     'use strict';
 
-    // Поиск по категориям и меткам; стандартная отправка GET-формы сохраняется.
-    if (window.jQuery) {
-        const $ = window.jQuery;
-        const selectMethod = $.fn.selectWoo ? 'selectWoo' : ($.fn.select2 ? 'select2' : null);
-        if (selectMethod) {
-            [ '#plnt-signals-category', '#plnt-signals-tag' ].forEach((selector) => {
-                const $field = $(selector);
-                if (!$field.length) return;
-                $field[selectMethod]({
-                    width: '200px',
-                    minimumResultsForSearch: 0,
+    // Собственный выпадающий список: поиск внутри, исходный select остаётся полем GET-формы.
+    const initFilterPicker = (selector, placeholder) => {
+        const select = document.querySelector(selector);
+        if (!select) return;
+
+        const picker = document.createElement('div');
+        picker.className = 'plnt-signals-picker';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'plnt-signals-picker__toggle';
+        toggle.setAttribute('aria-haspopup', 'listbox');
+        toggle.setAttribute('aria-expanded', 'false');
+        const label = document.createElement('span');
+        label.className = 'plnt-signals-picker__label';
+        const arrow = document.createElement('span');
+        arrow.className = 'plnt-signals-picker__arrow';
+        toggle.append(label, arrow);
+
+        const dropdown = document.createElement('div');
+        dropdown.className = 'plnt-signals-picker__dropdown';
+        dropdown.hidden = true;
+        const search = document.createElement('input');
+        search.type = 'search';
+        search.className = 'plnt-signals-picker__search';
+        search.placeholder = placeholder;
+        search.setAttribute('aria-label', placeholder);
+        const list = document.createElement('div');
+        list.className = 'plnt-signals-picker__options';
+        list.setAttribute('role', 'listbox');
+        dropdown.append(search, list);
+        picker.append(toggle, dropdown);
+
+        const options = Array.from(select.options).map((option) => ({
+            value: option.value,
+            text: option.textContent.trim(),
+        }));
+        const sync = () => {
+            label.textContent = select.selectedOptions[0]?.textContent.trim() || options[0]?.text || '';
+        };
+        const close = () => {
+            dropdown.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
+        };
+        const render = () => {
+            const query = search.value.trim().toLocaleLowerCase('ru');
+            list.replaceChildren();
+            options.forEach((item) => {
+                if (query && !item.text.toLocaleLowerCase('ru').includes(query)) return;
+                const option = document.createElement('button');
+                option.type = 'button';
+                option.className = 'plnt-signals-picker__option';
+                option.setAttribute('role', 'option');
+                option.setAttribute('aria-selected', String(select.value === item.value));
+                option.textContent = item.text;
+                option.addEventListener('click', () => {
+                    select.value = item.value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                    sync();
+                    close();
+                    toggle.focus();
                 });
+                list.append(option);
             });
-        }
-    }
+            if (!list.children.length) {
+                const empty = document.createElement('div');
+                empty.className = 'plnt-signals-picker__empty';
+                empty.textContent = 'Ничего не найдено';
+                list.append(empty);
+            }
+        };
+
+        select.classList.add('plnt-signals-picker__native');
+        select.after(picker);
+        toggle.addEventListener('click', () => {
+            if (!dropdown.hidden) {
+                close();
+                return;
+            }
+            document.querySelectorAll('.plnt-signals-picker__dropdown').forEach((element) => { element.hidden = true; });
+            document.querySelectorAll('.plnt-signals-picker__toggle').forEach((element) => { element.setAttribute('aria-expanded', 'false'); });
+            dropdown.hidden = false;
+            toggle.setAttribute('aria-expanded', 'true');
+            search.value = '';
+            render();
+            search.focus();
+        });
+        search.addEventListener('input', render);
+        search.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                close();
+                toggle.focus();
+            }
+            if (event.key === 'Enter') event.preventDefault();
+        });
+        document.addEventListener('click', (event) => {
+            if (!picker.contains(event.target)) close();
+        });
+        select.addEventListener('change', sync);
+        sync();
+    };
+
+    initFilterPicker('#plnt-signals-category', 'Поиск категорий…');
+    initFilterPicker('#plnt-signals-tag', 'Поиск меток…');
 
     document.querySelectorAll('.plnt-signals-restart-backfill').forEach((form) => {
         form.addEventListener('submit', (event) => {

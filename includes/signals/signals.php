@@ -46,9 +46,7 @@ add_action( 'admin_menu', function () {
             if ( 'css' === $extension ) {
                 wp_enqueue_style( 'plnt-signals-admin', $url, array(), $version );
             } else {
-                wp_enqueue_script( 'selectWoo' );
-                wp_enqueue_style( 'select2' );
-                wp_enqueue_script( 'plnt-signals-admin', $url, array( 'jquery', 'selectWoo' ), $version, true );
+                wp_enqueue_script( 'plnt-signals-admin', $url, array(), $version, true );
                 wp_localize_script( 'plnt-signals-admin', 'plntSignalsAdmin', array(
                     'ajaxUrl' => admin_url( 'admin-ajax.php' ),
                     'nonce'   => wp_create_nonce( 'plnt_signals_product' ),

@@ -76,14 +76,107 @@
     max-width: 250px;
 }
 
-.plnt-signals-filters .select2-container {
-    min-width: 170px;
-    max-width: 250px;
+.plnt-signals-filters select.plnt-signals-picker__native {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    opacity: 0;
+    pointer-events: none;
 }
 
-.plnt-signals-filters .select2-container .select2-selection--single {
-    min-height: 32px;
-    border-color: #8c8f94;
+.plnt-signals-picker {
+    position: relative;
+    flex: 0 0 200px;
+    width: 200px;
+    max-width: 100%;
+}
+
+.plnt-signals-picker__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 34px;
+    padding: 4px 10px;
+    text-align: left;
+    color: #2c3338;
+    background: #fff;
+    border: 1px solid #8c8f94;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.plnt-signals-picker__label {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.plnt-signals-picker__arrow {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid #50575e;
+    border-bottom: 2px solid #50575e;
+    transform: translateY(-2px) rotate(45deg);
+}
+
+.plnt-signals-picker__dropdown {
+    position: absolute;
+    z-index: 10000;
+    top: calc(100% + 2px);
+    left: 0;
+    width: 340px;
+    max-width: min(90vw, 340px);
+    padding: 7px;
+    background: #fff;
+    border: 1px solid #8c8f94;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px #0002;
+}
+
+.plnt-signals-picker__dropdown[hidden] { display: none; }
+
+.plnt-signals-picker__search {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0 0 6px;
+}
+
+.plnt-signals-picker__options {
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.plnt-signals-picker__option {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 7px 9px;
+    text-align: left;
+    white-space: normal;
+    color: #2c3338;
+    background: #fff;
+    border: 0;
+    cursor: pointer;
+}
+
+.plnt-signals-picker__option:hover,
+.plnt-signals-picker__option:focus {
+    color: #fff;
+    background: #2271b1;
+}
+
+.plnt-signals-picker__option[aria-selected="true"] {
+    font-weight: 600;
+}
+
+.plnt-signals-picker__empty {
+    padding: 8px;
+    color: #646970;
 }
 
 .plnt-signals-total {
