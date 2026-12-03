@@ -50,6 +50,7 @@ add_action('init', function () {
     add_action('plnt_pa_invoice_post_started', 'wc_log_invoice_post_started', 10, 3);
     add_action('plnt_pa_invoice_post_committed', 'wc_log_invoice_post_committed', 10, 1);
     add_action('plnt_pa_invoice_post_rolled_back', 'wc_log_invoice_post_rolled_back', 10, 1);
+    add_action('plnt_pa_reservation_event', 'wc_log_reservation_event', 10, 6);
 
     // Удаление
     add_action('before_delete_post', 'log_wc_product_delete');
@@ -77,18 +78,44 @@ add_action('init', function () {
         }
     }, 10, 1);
 
-    // Заказы
-    add_action('woocommerce_reduce_order_stock', function($order){
-        $GLOBALS['wc_change_context'] = 'order';
-        wc_log_order_stock_movement($order, 'reduce');
-        $GLOBALS['wc_change_context'] = 'manual';
-    }, 10, 1);
+    // Фактические движения каждой позиции, без повторного подсчёта всего заказа.
+    if (defined('WC_VERSION') && version_compare(WC_VERSION, '7.6.0', '>=')) {
+        add_action('woocommerce_reduce_order_item_stock', function($item, $change, $order) {
+            wc_log_order_item_stock_movement($item, $order, (float)$change['to'] - (float)$change['from']);
+        }, 10, 3);
+    } else {
+        add_action('woocommerce_reduce_order_stock', function($order) {
+            wc_log_order_stock_movement($order, 'reduce');
+        }, 10, 1);
+    }
 
-    add_action('woocommerce_restore_order_stock', function($order){
-        $GLOBALS['wc_change_context'] = 'order';
-        wc_log_order_stock_movement($order, 'restore');
-        $GLOBALS['wc_change_context'] = 'manual';
-    }, 10, 1);
+    if (defined('WC_VERSION') && version_compare(WC_VERSION, '9.1.0', '>=')) {
+        add_action('woocommerce_restore_order_item_stock', function($item, $new_stock, $old_stock, $order) {
+            wc_log_order_item_stock_movement($item, $order, (float)$new_stock - (float)$old_stock);
+        }, 10, 4);
+    } else {
+        // В старых версиях после восстановления метаполе уже удалено.
+        add_filter('woocommerce_can_restore_order_stock', function($allowed, $order) {
+            if ($allowed && $order instanceof WC_Order) {
+                $GLOBALS['wc_pa_restore_qty'][$order->get_id()] = [];
+                foreach ($order->get_items('line_item') as $item) {
+                    $GLOBALS['wc_pa_restore_qty'][$order->get_id()][$item->get_id()] = (float)$item->get_meta('_reduced_stock', true);
+                }
+            }
+            return $allowed;
+        }, 10, 2);
+        add_action('woocommerce_restore_order_stock', function($order) {
+            if (!$order instanceof WC_Order) return;
+            $saved = $GLOBALS['wc_pa_restore_qty'][$order->get_id()] ?? [];
+            unset($GLOBALS['wc_pa_restore_qty'][$order->get_id()]);
+            foreach ($order->get_items('line_item') as $item) {
+                $qty = (float)($saved[$item->get_id()] ?? 0);
+                if ($qty > 0 && !(float)$item->get_meta('_reduced_stock', true)) {
+                    wc_log_order_item_stock_movement($item, $order, $qty);
+                }
+            }
+        }, 10, 1);
+    }
 
     // Очистка контекста
     add_action('shutdown', function(){
@@ -348,36 +375,79 @@ function log_wc_product_delete($post_id) {
 //  ЗАКАЗЫ
 // ======================================================
 
-function wc_log_order_stock_movement($order, $mode) {
-    if (!$order instanceof WC_Order) return;
-
-    $order_id = $order->get_id();
+function wc_log_order_item_stock_movement($item, $order, $delta) {
+    if (!$order instanceof WC_Order || !(float)$delta) return;
+    $product = $item->get_product();
+    if (!$product) return;
+    $pid = $product->get_id();
     $user = wp_get_current_user();
     $username = ($user && $user->exists()) ? $user->user_login : 'system';
+    $GLOBALS['wc_suppress_after_save'][$pid] = true;
+    wc_write_product_log(sprintf(
+        "[%s] Движение остатков (Заказ #%d): товар #%d (%s) %+g шт. пользователем %s | Способ: %s\n",
+        wp_date('Y-m-d H:i:s'), $order->get_id(), $pid, $product->get_name(), $delta, $username, wc_context_label('order')
+    ));
+}
 
-    foreach ($order->get_items() as $item) {
-        $product = $item->get_product();
-        if (!$product) continue;
-
-        $pid = $product->get_id();
-        $name = $product->get_name();
-        $qty  = (float) $item->get_quantity();
-        $delta = ($mode === 'restore') ? +$qty : -$qty;
-
-        $GLOBALS['wc_suppress_after_save'][$pid] = true;
-
-        $log_entry = sprintf(
-            "[%s] Движение остатков (Заказ #%d): товар #%d (%s) %+g шт. пользователем %s | Способ: %s\n",
-            wp_date("Y-m-d H:i:s"),
-            $order_id,
-            $pid,
-            $name,
-            $delta,
-            $username,
-            wc_context_label('order')
-        );
-        wc_write_product_log($log_entry);
+/** Совместимость с WooCommerce до появления события отдельной позиции. */
+function wc_log_order_stock_movement($order, $mode) {
+    if (!$order instanceof WC_Order) return;
+    foreach ($order->get_items('line_item') as $item) {
+        $qty = (float)$item->get_meta('_reduced_stock', true);
+        if ($qty > 0) wc_log_order_item_stock_movement($item, $order, $mode === 'restore' ? $qty : -$qty);
     }
+}
+
+/** Record reservation changes even when free WooCommerce stock stays unchanged. */
+function wc_log_reservation_event($type, $product_id, $order_id, $quantity, $invoice_item_id = 0, $details = []) {
+    $product = wc_get_product($product_id);
+    $name = $product ? $product->get_name() : '—';
+    $who = wp_get_current_user();
+    $user = $who && $who->exists() ? $who->user_login : 'system';
+    $labels = [
+        'invoice' => 'Поступление в резерв',
+        'cancel' => 'Отмена резерва',
+        'stock_cover' => 'Покрытие резерва свободным остатком',
+        'complete' => 'Исполнение резерва',
+    ];
+    $label = $labels[$type] ?? 'Изменение резерва';
+    $extra = '';
+    if ($invoice_item_id) {
+        global $wpdb;
+        $invoices = $wpdb->prefix . 'plnt_pa_invoices';
+        $items = $wpdb->prefix . 'plnt_pa_invoice_items';
+        $invoice = $wpdb->get_row($wpdb->prepare(
+            "SELECT i.id,i.invoice_number,i.invoice_date FROM {$invoices} i INNER JOIN {$items} ii ON ii.invoice_id=i.id WHERE ii.id=%d",
+            $invoice_item_id
+        ));
+        if ($invoice) {
+            $extra = ' | Накладная №' . $invoice->invoice_number . ' от ' . date_i18n('d.m.Y', strtotime($invoice->invoice_date));
+            $extra .= ' [invoice_id:' . (int) $invoice->id . ']';
+        }
+    }
+    if (is_array($details) && isset($details['old'], $details['new'])) {
+        $extra .= ' | Резерв: ' . $details['old'] . ' → ' . $details['new'] . ' шт.';
+        if (isset($details['stock_before'], $details['stock_after'])) {
+            $extra .= ' | Свободный остаток: ' . $details['stock_before'] . ' → ' . $details['stock_after'] . ' шт.';
+        } else {
+            $extra .= ' | Изменение свободного остатка: ' . sprintf('%+g', $details['stock_change'] ?? 0) . ' шт.';
+        }
+    }
+    wc_write_product_log(sprintf(
+        "[%s] %s: товар #%d (%s) %+g шт. | Заказ #%d%s | Пользователь: %s\n",
+        wp_date('Y-m-d H:i:s'), $label, (int) $product_id, $name, (float) $quantity, (int) $order_id, $extra, $user
+    ));
+}
+
+/** Escaped text with a safe admin link; internal invoice ID stays invisible. */
+function wc_render_product_log_text($text) {
+    $html = esc_html($text);
+    if (!preg_match('/\s*\[invoice_id:(\d+)\]/', $html, $match)) return $html;
+    $id = (int) $match[1];
+    $html = str_replace($match[0], '', $html);
+    $url = add_query_arg(['page' => 'plnt-pa-edit', 'id' => $id], admin_url('admin.php'));
+    return preg_replace('/Накладная №([^|]+?) от (\d{2}\.\d{2}\.\d{4})/u',
+        '<a href="' . esc_url($url) . '">Накладная №$1</a> от $2', $html, 1);
 }
 
 // ======================================================
@@ -838,7 +908,7 @@ function wc_product_change_logs_admin_page() {
                     </td>
 
                     <td>
-                        <?php echo esc_html($text); ?>
+                        <?php echo wp_kses_post(wc_render_product_log_text($text)); ?>
                     </td>
 
                 </tr>
@@ -894,6 +964,7 @@ function wc_get_product_logs_by_id($product_id, $offset = 0, $limit = 25) {
     $pattern = '~^\[[^\]]+\]\s*(?:'
         . '(?:Создание|Обновление|Удаление)\s+товара'
         . '|Движение остатков\s*\(Заказ\s*#\d+\):\s*товар'
+        . '|(?:Поступление в резерв|Изменение резерва|Освобождение резерва|Отмена резерва|Покрытие резерва свободным остатком|Исполнение резерва):\s*товар'
         . ')\s*#' . $product_id . '\s*\(~u';
 
     $result  = [];
@@ -970,7 +1041,7 @@ function wc_product_change_logs_render_metabox($post) {
 
         echo '<tr>';
         echo '<td>' . esc_html($time) . '</td>';
-        echo '<td>' . esc_html($text) . '</td>';
+        echo '<td>' . wp_kses_post(wc_render_product_log_text($text)) . '</td>';
         echo '</tr>';
     }
 

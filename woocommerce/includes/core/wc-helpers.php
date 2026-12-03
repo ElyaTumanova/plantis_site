@@ -125,7 +125,7 @@ function check_is_treez($product) {
     $idCats = $product->get_category_ids();
     
     //$isTreez = $parentCatId === $treez_cat_id || $parentCatId === $plants_treez_cat_id || $parentCatId === $treez_poliv_cat_id || ($product->get_stock_status() ==='onbackorder' && in_array($treez_cat_id, $idCats));
-    $isTreez = (!$product->get_manage_stock() && in_array($treez_cat_id, $idCats)) || in_array($plants_treez_cat_id, $idCats) || in_array($treez_poliv_cat_id, $idCats);
+    $isTreez = ($product->get_stock_quantity() <= 0 && in_array($treez_cat_id, $idCats)) || in_array($plants_treez_cat_id, $idCats) || in_array($treez_poliv_cat_id, $idCats);
     return $isTreez;
 }
 
@@ -135,7 +135,7 @@ function check_is_lechuza($product) {
     $idCats = $product->get_category_ids();
     
     //$isLechuza = $parentCatId === $lechuza_cat_id || ($product->get_stock_status() ==='onbackorder' && in_array($lechuza_cat_id, $idCats));
-    $isLechuza = (!$product->get_manage_stock() && in_array($lechuza_cat_id, $idCats)) ;
+    $isLechuza = ($product->get_stock_quantity() <= 0 && in_array($lechuza_cat_id, $idCats)) ;
     return $isLechuza;
 }
 

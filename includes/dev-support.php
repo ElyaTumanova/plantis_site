@@ -525,3 +525,439 @@ function reazy_only_wc_notices_ajax() {
 
 	wp_send_json_success(['html' => $html]);
 }
+
+
+
+/**
+ * Диагностическая выгрузка данных учёта закупок.
+ * /wp-admin/?plnt_export_test_accounting=1
+ */
+// add_action('admin_init', function () {
+
+//     if (!isset($_GET['plnt_export_test_accounting'])) {
+//         return;
+//     }
+
+//     if (!current_user_can('manage_woocommerce')) {
+//         wp_die('Недостаточно прав.');
+//     }
+
+//     if (!class_exists('PLNT_PA_DB')) {
+//         wp_die('Плагин Plantis Purchase Accounting недоступен.');
+//     }
+
+//     global $wpdb;
+
+//     $data = [
+//         'generated_at' => wp_date('Y-m-d H:i:s'),
+//         'plugin_version' => defined('PLNT_PA_VERSION')
+//             ? PLNT_PA_VERSION
+//             : null,
+//         'db_version' => get_option('plnt_pa_db_version'),
+//         'tables' => [],
+//         'products' => [],
+//         'orders' => [],
+//         'errors' => [],
+//     ];
+
+//     $tables = [
+//         'suppliers',
+//         'invoices',
+//         'invoice_items',
+//         'ledger',
+//         'balances',
+//         'closings',
+//         'reservations',
+//         'reservation_movements',
+//     ];
+
+//     $product_ids = [];
+//     $order_ids = [];
+
+//     foreach ($tables as $suffix) {
+
+//         $table = PLNT_PA_DB::table($suffix);
+
+//         $exists = $wpdb->get_var(
+//             $wpdb->prepare(
+//                 'SHOW TABLES LIKE %s',
+//                 $wpdb->esc_like($table)
+//             )
+//         );
+
+//         if ($exists !== $table) {
+//             $data['errors'][] = 'Таблица не найдена: ' . $table;
+//             continue;
+//         }
+
+//         $rows = $wpdb->get_results(
+//             "SELECT * FROM `{$table}`",
+//             ARRAY_A
+//         );
+
+//         if ($wpdb->last_error) {
+//             $data['errors'][] = [
+//                 'table' => $table,
+//                 'error' => $wpdb->last_error,
+//             ];
+
+//             continue;
+//         }
+
+//         foreach ($rows as &$row) {
+
+//             // Не выгружаем произвольные комментарии и ИНН.
+//             unset($row['comment_text'], $row['inn']);
+
+//             if (!empty($row['product_id'])) {
+//                 $product_ids[] = (int) $row['product_id'];
+//             }
+
+//             if (!empty($row['order_id'])) {
+//                 $order_ids[] = (int) $row['order_id'];
+//             }
+
+//             if (
+//                 isset($row['allocation_json']) &&
+//                 $row['allocation_json'] !== ''
+//             ) {
+//                 $allocation = json_decode(
+//                     $row['allocation_json'],
+//                     true
+//                 );
+
+//                 if (json_last_error() === JSON_ERROR_NONE) {
+//                     $row['allocation_json'] = $allocation;
+//                 }
+//             }
+//         }
+
+//         unset($row);
+
+//         $data['tables'][$suffix] = [
+//             'table_name' => $table,
+//             'count' => count($rows),
+//             'rows' => $rows,
+//         ];
+//     }
+
+//     /*
+//      * Текущие данные товаров WooCommerce.
+//      */
+//     $product_ids = array_unique($product_ids);
+//     sort($product_ids);
+
+//     foreach ($product_ids as $product_id) {
+
+//         $product = wc_get_product($product_id);
+
+//         if (!$product) {
+//             $data['products'][] = [
+//                 'id' => $product_id,
+//                 'exists' => false,
+//             ];
+
+//             continue;
+//         }
+
+//         $data['products'][] = [
+//             'id' => $product_id,
+//             'exists' => true,
+//             'name' => $product->get_name(),
+//             'sku' => $product->get_sku(),
+//             'type' => $product->get_type(),
+//             'status' => $product->get_status(),
+//             'price' => $product->get_price(),
+//             'regular_price' => $product->get_regular_price(),
+//             'manage_stock' => $product->get_manage_stock(),
+//             'stock_quantity' => $product->get_stock_quantity(),
+//             'stock_status' => $product->get_stock_status(),
+//             'stock_managed_by' => $product->get_stock_managed_by_id(),
+//         ];
+//     }
+
+//     /*
+//      * Заказы, связанные с учётными движениями
+//      * и товарными резервами.
+//      */
+//     $order_ids = array_unique($order_ids);
+//     sort($order_ids);
+
+//     $format_date = static function ($date) {
+//         return $date
+//             ? $date->date('Y-m-d H:i:s')
+//             : null;
+//     };
+
+//     foreach ($order_ids as $order_id) {
+
+//         $order = wc_get_order($order_id);
+
+//         if (!$order) {
+//             $data['orders'][] = [
+//                 'id' => $order_id,
+//                 'exists' => false,
+//             ];
+
+//             continue;
+//         }
+
+//         $order_data = [
+//             'id' => $order_id,
+//             'exists' => true,
+//             'number' => $order->get_order_number(),
+//             'status' => $order->get_status(),
+//             'date_created' => $format_date(
+//                 $order->get_date_created()
+//             ),
+//             'date_completed' => $format_date(
+//                 $order->get_date_completed()
+//             ),
+//             'date_modified' => $format_date(
+//                 $order->get_date_modified()
+//             ),
+//             'total' => $order->get_total(),
+//             'items' => [],
+//         ];
+
+//         foreach ($order->get_items('line_item') as $item_id => $item) {
+
+//             $order_data['items'][] = [
+//                 'item_id' => $item_id,
+//                 'product_id' => $item->get_variation_id()
+//                     ?: $item->get_product_id(),
+//                 'name' => $item->get_name(),
+//                 'quantity' => $item->get_quantity(),
+//                 'total' => $item->get_total(),
+//                 'reduced_stock' => $item->get_meta(
+//                     '_reduced_stock'
+//                 ),
+//                 'plnt_pa_reduced_stock' => $item->get_meta(
+//                     '_plnt_pa_reduced_stock'
+//                 ),
+//                 'plnt_pa_reserve_managed' => $item->get_meta(
+//                     '_plnt_pa_reserve_managed'
+//                 ),
+//             ];
+//         }
+
+//         $data['orders'][] = $order_data;
+//     }
+
+//     $data['products_count'] = count($data['products']);
+//     $data['orders_count'] = count($data['orders']);
+
+//     nocache_headers();
+
+//     header('Content-Type: application/json; charset=utf-8');
+//     header(
+//         'Content-Disposition: attachment; filename="plantis-test-accounting.json"'
+//     );
+
+//     echo wp_json_encode(
+//         $data,
+//         JSON_PRETTY_PRINT
+//         | JSON_UNESCAPED_UNICODE
+//         | JSON_UNESCAPED_SLASHES
+//     );
+
+//     exit;
+// });
+
+/**
+ * Диагностическая выгрузка заказов для проверки учёта закупок.
+ * /wp-admin/?plnt_export_test_orders=1
+ */
+// add_action('admin_init', function () {
+
+//     if (!isset($_GET['plnt_export_test_orders'])) {
+//         return;
+//     }
+
+//     if (!current_user_can('manage_woocommerce')) {
+//         wp_die('Недостаточно прав.');
+//     }
+
+//     if (!function_exists('wc_get_orders')) {
+//         wp_die('WooCommerce недоступен.');
+//     }
+
+//     $from = new DateTimeImmutable(
+//         '2026-10-01 00:00:00',
+//         wp_timezone()
+//     );
+
+//     $to = new DateTimeImmutable(
+//         '2026-12-31 23:59:59',
+//         wp_timezone()
+//     );
+
+//     $range = $from->getTimestamp() . '...' . $to->getTimestamp();
+
+//     $order_ids = [];
+
+//     /*
+//      * Учитываем не только дату создания,
+//      * но и даты выполнения и изменения заказа.
+//      */
+//     foreach ([
+//         'date_created',
+//         'date_completed',
+//         'date_modified'
+//     ] as $date_field) {
+
+//         $page = 1;
+
+//         do {
+//             $result = wc_get_orders([
+//                 'type'      => 'shop_order',
+//                 'status'    => array_keys(wc_get_order_statuses()),
+//                 'limit'     => 100,
+//                 'page'      => $page,
+//                 'paginate'  => true,
+//                 'return'    => 'ids',
+//                 $date_field => $range,
+//             ]);
+
+//             $order_ids = array_merge(
+//                 $order_ids,
+//                 $result->orders
+//             );
+
+//             $page++;
+
+//         } while ($page <= $result->max_num_pages);
+//     }
+
+//     $order_ids = array_unique($order_ids);
+//     sort($order_ids);
+
+//     $data = [
+//         'generated_at' => wp_date('Y-m-d H:i:s'),
+//         'period_from'  => '2026-10-01',
+//         'period_to'    => '2026-12-31',
+//         'statuses'     => wc_get_order_statuses(),
+//         'orders'       => [],
+//         'products'     => [],
+//     ];
+
+//     $format_date = static function ($date) {
+//         return $date
+//             ? $date->date('Y-m-d H:i:s')
+//             : null;
+//     };
+
+//     foreach ($order_ids as $order_id) {
+
+//         $order = wc_get_order($order_id);
+
+//         if (!$order) {
+//             continue;
+//         }
+
+//         $order_data = [
+//             'id'             => $order->get_id(),
+//             'number'         => $order->get_order_number(),
+//             'status'         => $order->get_status(),
+//             'date_created'   => $format_date($order->get_date_created()),
+//             'date_completed' => $format_date($order->get_date_completed()),
+//             'date_modified'  => $format_date($order->get_date_modified()),
+//             'date_paid'      => $format_date($order->get_date_paid()),
+//             'total'          => $order->get_total(),
+//             'shipping_total' => $order->get_shipping_total(),
+//             'delivery_cost'  => $order->get_meta('_plnt_pa_delivery_cost'),
+//             'refunded_total' => $order->get_total_refunded(),
+//             'items'          => [],
+//             'status_history' => [],
+//         ];
+
+//         foreach ($order->get_items('line_item') as $item_id => $item) {
+
+//             $product = $item->get_product();
+
+//             $product_id = $item->get_variation_id()
+//                 ?: $item->get_product_id();
+
+//             $order_data['items'][] = [
+//                 'item_id'       => $item_id,
+//                 'product_id'    => $product_id,
+//                 'name'          => $item->get_name(),
+//                 'sku'           => $product ? $product->get_sku() : null,
+//                 'quantity'      => $item->get_quantity(),
+//                 'subtotal'      => $item->get_subtotal(),
+//                 'total'         => $item->get_total(),
+//                 'reduced_stock' => $item->get_meta('_reduced_stock'),
+//                 'refunded_qty'  => abs(
+//                     $order->get_qty_refunded_for_item($item_id)
+//                 ),
+//             ];
+
+//             if ($product && !isset($data['products'][$product_id])) {
+
+//                 $data['products'][$product_id] = [
+//                     'id'              => $product_id,
+//                     'name'            => $product->get_name(),
+//                     'sku'             => $product->get_sku(),
+//                     'price'           => $product->get_price(),
+//                     'regular_price'   => $product->get_regular_price(),
+//                     'manage_stock'    => $product->get_manage_stock(),
+//                     'stock_quantity'  => $product->get_stock_quantity(),
+//                     'stock_status'    => $product->get_stock_status(),
+//                     'stock_managed_by'=> $product->get_stock_managed_by_id(),
+//                     'categories'      => $product->get_category_ids(),
+//                     'product_status'  => $product->get_status(),
+//                 ];
+//             }
+//         }
+
+//         /*
+//          * История изменения статусов.
+//          * Остальные примечания заказа не выгружаем.
+//          */
+//         $notes = wc_get_order_notes([
+//             'order_id' => $order_id,
+//             'type'     => 'internal',
+//             'orderby'  => 'date_created',
+//             'order'    => 'ASC',
+//         ]);
+
+//         foreach ($notes as $note) {
+
+//             $content = trim(wp_strip_all_tags($note->content));
+
+//             if (!preg_match(
+//                 '/^(?:Статус заказа измен[её]н с|Order status changed from)/ui',
+//                 $content
+//             )) {
+//                 continue;
+//             }
+
+//             $order_data['status_history'][] = [
+//                 'date'    => $format_date($note->date_created),
+//                 'message' => $content,
+//             ];
+//         }
+
+//         $data['orders'][] = $order_data;
+//     }
+
+//     $data['orders_count'] = count($data['orders']);
+//     $data['products_count'] = count($data['products']);
+//     $data['products'] = array_values($data['products']);
+
+//     nocache_headers();
+
+//     header('Content-Type: application/json; charset=utf-8');
+//     header(
+//         'Content-Disposition: attachment; filename="plantis-test-orders.json"'
+//     );
+
+//     echo wp_json_encode(
+//         $data,
+//         JSON_PRETTY_PRINT
+//         | JSON_UNESCAPED_UNICODE
+//         | JSON_UNESCAPED_SLASHES
+//     );
+
+//     exit;
+// });
