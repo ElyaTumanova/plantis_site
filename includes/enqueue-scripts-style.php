@@ -240,9 +240,7 @@ function plnt_get_delivery_localize_data() {
  	global $delivery_inMKAD, $delivery_outMKAD;
   global $local_pickup, $delivery_free, $delivery_pochta, $delivery_courier, $delivery_long_dist;
 
-  $expensive_interval_markup_delivery   = plnt_delivery_option('expensive_interval_markup_delivery');
   $late_interval_delivery   = plnt_delivery_option('late_interval_delivery');
-  $expensive_interval_delivery   = plnt_delivery_option('expensive_interval_delivery');
   $urgent_markup_delivery = plnt_delivery_option('urgent_markup_delivery');
   $expensive_day_markup_delivery = plnt_delivery_option('expensive_day_markup_delivery');
   $shipping_costs         = plnt_get_shiping_costs();
@@ -280,9 +278,8 @@ function plnt_get_delivery_localize_data() {
     'deliveryCostOutMkad'   => (float) $out_mkad,
 
     'deliveryUrgMarkup'     => (float) $delivery_murkup['urg'],
-    'deliveryExpensiveIntervalMarkup'    => (float) $expensive_interval_markup_delivery,
+    'deliveryIntervalMarkups' => plnt_get_delivery_interval_markups(),
     'deliveryExpensiveDayMarkup'    => (float) $expensive_day_markup_delivery,
-    'deliveryExpensiveInterval'    => (string) $expensive_interval_delivery,
     'deliveryLateInterval'    => (string) $late_interval_delivery,
     'deliveryMarkupInMkad'  => (float) $delivery_murkup['in_mkad'],
     'deliveryMarkupOutMkad' => (float) $delivery_murkup['out_mkad'],

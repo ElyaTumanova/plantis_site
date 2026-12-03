@@ -189,29 +189,13 @@ function plnt_avito_get_delivery_description( WC_Product $product ): string {
     // Интервалы доставки.
     $html .= plnt_avito_heading( '🕒 ИНТЕРВАЛЫ ДОСТАВКИ' );
     $html .= '<p>Доставляем ежедневно, без выходных.</p>';
-
-    $extra_interval = function_exists( 'plnt_delivery_option' )
-        ? (string) plnt_delivery_option( 'expensive_interval_delivery' )
-        : '';
-
-    $interval_price = plnt_avito_delivery_number( 'expensive_interval_markup_delivery' );
-
     $html .= '<ul>';
 
-    foreach ( [
-        '11:00 - 22:00',
-        '11:00 - 16:00',
-        '14:00 - 19:00',
-        '18:00 - 22:00',
-    ] as $interval ) {
-
+    foreach ( plnt_get_delivery_interval_markups() as $interval => $markup ) {
         $line = 'С ' . str_replace( ' - ', ' до ', $interval );
 
-        if (
-            str_replace( ' ', '', $extra_interval ) === str_replace( ' ', '', $interval )
-            && $interval_price > 0
-        ) {
-            $line .= ' (+' . plnt_avito_money( $interval_price ) . ' ₽ к стоимости доставки)';
+        if ( $markup > 0 ) {
+            $line .= ' (+' . plnt_avito_money( $markup ) . ' ₽ к стоимости доставки)';
         }
 
         $html .= '<li>' . esc_html( $line ) . '</li>';

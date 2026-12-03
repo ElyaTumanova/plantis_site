@@ -4,7 +4,6 @@ const disableUrgentLargeDelivery = DELIVERY.disableUrgentLargeDelivery === true 
 const isLargeDelivery = DELIVERY.isLargeDelivery === true || DELIVERY.isLargeDelivery === '1' || DELIVERY.isLargeDelivery === 1;
 
 let isUrgent;
-let isLate;
 let isHoliday; //скрываем подние интервалы доставки
 let isExpensive; //увеличиваем стоимость доставки
 // let holidays = []
@@ -23,7 +22,6 @@ let checkedInterval = '';
 let today;
 let urgentTariffDate; // после 20:00 срочный тариф действует на завтра
 let isUrgentCourierTariff = DELIVERY.isUrgentCourierTariff == '1';
-let deliveryExpensiveInterval = DELIVERY.deliveryExpensiveInterval
 let isSmallHolidayTariffOn = DELIVERY.isSmallHolidayTariffOn == '1';
 let deliveryExpensiveDayMarkup = DELIVERY.deliveryExpensiveDayMarkup;
 console.debug('isUrgentCourierTariff ',isUrgentCourierTariff);
@@ -136,18 +134,11 @@ function getOrderParametrs(event) {
   
   hideCheckoutFields(event);
   
-  checkHoliday(checkedDate);
+  if (deliveryInterval && !deliveryInterval.classList.contains('d-none')) checkHoliday(checkedDate);
   // определеяем checkedInterval после hideCheckoutFields, так как там идет сбрас выбранного интервала и после checkHoliday, так как идет выбор доступного интервала
   checkedInterval = getCheckedInterval();
   console.debug('checkedInterval ', checkedInterval)
-  if(checkedInterval == deliveryExpensiveInterval) {
-    isLate = '1'
-  } else {
-    isLate = '0'
-  }
-
   console.debug('isUrgent ', isUrgent);
-  console.debug('isLate', isLate);
   console.debug('isExpensive', isExpensive);
   
   renderDeliveryDates(checkedShippingMethod);
@@ -184,6 +175,7 @@ function getCheckedDate (){
 }
 
 function getCheckedInterval (){
+ if (!deliveryInterval || deliveryInterval.classList.contains('d-none')) return '';
  let checkedIntervalInput = Array.from(deliveryIntervalInput).find((el)=>el.checked == true); 
  if(checkedIntervalInput) {
    return checkedIntervalInput.value;
@@ -226,33 +218,31 @@ function renderDeliveryDates(shippingValue) {
 
 //функция отрисовывает поля интервалов доставки с добавлением стоимости доставки
 function renderDeliveryIntervals(shippingValue) {
-  deliveryIntervalsInfo.forEach((info) => {
-    let priceEl = document.createElement('span');
-    info.label.innerHTML=`${info.text}`;
-    info.label.appendChild(priceEl);
-      if(shippingValue == DELIVERY.localPickupId || shippingValue == DELIVERY.deliveryFreeId || shippingValue == DELIVERY.deliveryPochtaId ||shippingValue == DELIVERY.deliveryCourierId || shippingValue == DELIVERY.deliveryLongId || isSmallHolidayTariffOn) {
-      } else {
-        if (isUrgent == '1') {
-          priceEl.innerHTML = `+0₽`;
-        } else {
-          priceEl.innerHTML = info.for == `additional_delivery_interval_${deliveryExpensiveInterval}` ? `+${DELIVERY.deliveryExpensiveIntervalMarkup}₽` : `+0₽` ;
-        }
-      }
-  })
-  
+  const showMarkup = (shippingValue === DELIVERY.deliveryInMKAD ||
+    shippingValue === DELIVERY.deliveryOutMKAD) && !isSmallHolidayTariffOn;
+
+  deliveryIntervalsInfo.forEach(({ label, value }) => {
+    label.querySelector('.delivery-interval-markup')?.remove();
+    if (!showMarkup) return;
+
+    const markup = isUrgent === '1' ? 0 : (DELIVERY.deliveryIntervalMarkups?.[value] ?? 0);
+    const price = document.createElement('span');
+    price.className = 'delivery-interval-markup';
+    price.textContent = `+${markup}₽`;
+    label.appendChild(price);
+  });
 }
 
 //аякс запрос
 function ajaxGetUrgent() {
   console.debug('hi ajaxGetUrgent');
   console.debug('isUrgent ajax', isUrgent);
-  console.debug('isLate ajax', isLate);
   console.debug('isExpensive ajax', isExpensive);
 
   const data = new URLSearchParams();
   data.append('action', 'get_urgent_shipping');
   data.append('isUrgent', isUrgent);
-  data.append('isLate', isLate);
+  data.append('additional_delivery_interval', checkedInterval);
   data.append('isExpensive', isExpensive);
 
   fetch('/wp-admin/admin-ajax.php', {
@@ -287,7 +277,6 @@ function setInitalState() {
   const baseDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Moscow' }));
   const hour = baseDate.getHours();
 
-  isLate = 0;
 
   today = `${String(baseDate.getDate()).padStart(2, '0')}.${String(baseDate.getMonth() + 1).padStart(2, '0')}`;
 
@@ -303,7 +292,7 @@ function setInitalState() {
   console.debug('this month ', baseDate.getMonth() + 1);
   console.debug('this day ', new Date().getDate());
  
-  deliveryIntervalInput[0].checked = true;
+  if (deliveryIntervalInput[0]) deliveryIntervalInput[0].checked = true;
 
   if (notWorking.length > 0) {
     disableNotWorkingDays();
@@ -325,16 +314,15 @@ function getDatesIntervalsInfo() {
     deliveryDatesInfo.push(dateInfo);
   });
 
-  if(DELIVERY.deliveryExpensiveIntervalMarkup) {    
-    deliveryIntervalLabels.forEach((label) => {
-      let intervalInfo = {
-        label: label,
-        for: label.htmlFor,
-        text: label.textContent
-        };
-      deliveryIntervalsInfo.push(intervalInfo);
-    });
-  }
+  collectDeliveryIntervalsInfo();
+}
+
+function collectDeliveryIntervalsInfo() {
+  deliveryIntervalsInfo = [];
+  deliveryIntervalLabels.forEach(label => {
+    const input = Array.from(deliveryIntervalInput).find(option => option.id === label.htmlFor);
+    if (input) deliveryIntervalsInfo.push({ label, value: input.value });
+  });
 }
 
 function checkHoliday(date) {
@@ -379,30 +367,26 @@ function hideInterval() {
 
 function showInterval() {
   deliveryInterval.classList.remove('d-none');
-  if (checkedInterval == '') {
-      deliveryIntervalInput[0].checked = true;
+  if (!getCheckedInterval()) {
+      if (deliveryIntervalInput[0]) deliveryIntervalInput[0].checked = true;
+  }
+}
+
+function updateDeliveryIntervalVisibility() {
+  if (!deliveryInterval) return;
+
+  if (DELIVERY.isBackorder || DELIVERY.isTreezBackorders ||
+      checkedShippingMethod === DELIVERY.localPickupId ||
+      checkedShippingMethod === DELIVERY.deliveryPochtaId || isUrgent === '1') {
+    hideInterval();
+  } else {
+    showInterval();
   }
 }
 
 function hideCheckoutFields(event){
   console.log('hi hideCheckoutFields');
-  if (deliveryInterval) {
-      if (DELIVERY.isBackorder || DELIVERY.isTreezBackorders) {
-          hideInterval()
-      } else { 
-          if ( checkedShippingMethod == DELIVERY.localPickupId || checkedShippingMethod == DELIVERY.deliveryPochtaId) {
-              hideInterval()
-          } else {
-              if (isUrgent == '1') {
-                  hideInterval();
-              }
-              if (isUrgent == '0') {
-                  showInterval()
-              }
-
-          }
-      }
-  }
+  updateDeliveryIntervalVisibility();
 
   //for delivery dates
   if (deliveryDates) {

@@ -77,3 +77,26 @@ function plnt_delivery_option( $name, $default = null ) {
 
     return $cache[ $name ];
 }
+
+
+function plnt_get_delivery_interval_markups() {
+    $fields = [
+        '11:00 - 22:00' => 'interval_markup_1100_2200',
+        '11:00 - 16:00' => 'interval_markup_1100_1600',
+        '14:00 - 19:00' => 'interval_markup_1400_1900',
+        '18:00 - 22:00' => 'interval_markup_1800_2200',
+    ];
+    $markups = [];
+
+    foreach ( $fields as $interval => $field ) {
+        $markup = plnt_delivery_option( $field );
+        $markups[ $interval ] = is_numeric( $markup ) ? max( 0, (float) $markup ) : 0;
+    }
+
+    return $markups;
+}
+
+function plnt_validate_delivery_interval( $value ) {
+    $interval = is_string( $value ) ? sanitize_text_field( $value ) : '';
+    return array_key_exists( $interval, plnt_get_delivery_interval_markups() ) ? $interval : '';
+}

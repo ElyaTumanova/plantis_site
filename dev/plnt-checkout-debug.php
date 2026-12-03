@@ -127,7 +127,7 @@ function plnt_checkout_delivery_session_snapshot(): array {
     return [
         'chosen_shipping' => is_array($chosen) ? array_values($chosen) : [],
         'isUrgent' => $session->get('isUrgent'),
-        'isLate' => $session->get('isLate'),
+        'additional_delivery_interval' => $session->get('additional_delivery_interval', ''),
         'isExpensive' => $session->get('isExpensive'),
         'is_courier_deliv_flag' => $session->get('is_courier_deliv_flag'),
     ];
@@ -184,7 +184,7 @@ function plnt_checkout_delivery_snapshot(bool $include_rates = true): array {
     return $snapshot;
 }
 
-// Captures flags sent by JS and their resulting session values.
+// Captures delivery parameters sent by JS and their resulting session values.
 // The existing AJAX callback terminates with wp_send_json_success(),
 // so this diagnostic runs at shutdown rather than on a later AJAX hook.
 add_action('shutdown', function () {
@@ -193,7 +193,7 @@ add_action('shutdown', function () {
     }
 
     $sent = [];
-    foreach (['isUrgent', 'isLate', 'isExpensive'] as $key) {
+    foreach (['isUrgent', 'additional_delivery_interval', 'isExpensive'] as $key) {
         $sent[$key] = isset($_POST[$key]) && is_scalar($_POST[$key])
             ? sanitize_text_field(wp_unslash((string) $_POST[$key])) : null;
     }
