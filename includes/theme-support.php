@@ -230,3 +230,14 @@ function plnt_debug_time_output() {
 
     echo "-->\n";
 }
+
+// скрываем увеодмление об активации плагина BeRocket
+add_action( 'admin_head', static function () {
+	?>
+	<style>
+		.notice.berocket_admin_notice_1[data-notice*="WooCommerce AJAX Products Filter"] {
+			display: none !important;
+		}
+	</style>
+	<?php
+} );
