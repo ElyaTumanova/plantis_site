@@ -675,6 +675,15 @@ function plnt_express_product_create_ajax(): void {
     }
 
     $categories = plnt_express_product_term_ids( $_POST['categories'] ?? array(), 'product_cat' );
+
+    // Автоматически добавляем все родительские категории.
+    foreach ( $categories as $category_id ) {
+        $categories = array_merge(
+            $categories,
+            array_map( 'intval', get_ancestors( $category_id, 'product_cat', 'taxonomy' ) )
+        );
+    }
+    $categories = array_values( array_unique( $categories ) );
     $tags       = plnt_express_product_term_ids( $_POST['tags'] ?? array(), 'product_tag' );
     $brands     = taxonomy_exists( 'product_brand' )
         ? plnt_express_product_term_ids( $_POST['brands'] ?? array(), 'product_brand' ) : array();
