@@ -31,6 +31,8 @@ require get_template_directory() . '/includes/dev-support.php';
 
 require get_template_directory() . '/includes/helpers.php';
 
+require get_template_directory() . '/includes/login-select.php';
+
 /** Add functions fields for admin */
 require get_template_directory() . '/includes/admin-fields.php';
 
