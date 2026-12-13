@@ -33,6 +33,7 @@ require get_template_directory() . '/includes/helpers.php';
 
 /** Add functions fields for admin */
 require get_template_directory() . '/includes/admin-fields.php';
+require get_template_directory() . '/includes/admin/opening-import.php';
 
 /** Add functions for products change log */
 require get_template_directory() . '/includes/product-change-logs.php';
