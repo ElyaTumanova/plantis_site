@@ -962,7 +962,7 @@ add_action('admin_init', function () {
     exit;
 });
 
-
+//wp-admin/admin.php?plnt_ledger=9149
 add_action('admin_init', function () {
     if (!isset($_GET['plnt_ledger'])) return;
 
@@ -1061,4 +1061,365 @@ add_action('admin_init', function () {
 
     <?php
     wp_die(ob_get_clean(), 'Учётные движения товара', ['response' => 200]);
+});
+
+///wp-admin/admin.php?plnt_orders_debug=8958
+add_action('admin_init', function () {
+    if (!isset($_GET['plnt_orders_debug'])) return;
+
+    if (!current_user_can('manage_woocommerce')) {
+        wp_die('Недостаточно прав.');
+    }
+
+    global $wpdb;
+
+    $product_id = absint($_GET['plnt_orders_debug']);
+    $product = wc_get_product($product_id);
+
+    if (!$product) {
+        wp_die('Товар не найден.');
+    }
+
+    $ledger = $wpdb->prefix . 'plnt_pa_ledger';
+
+    $baseline = $wpdb->get_var($wpdb->prepare(
+        "SELECT MIN(effective_date)
+         FROM {$ledger}
+         WHERE product_id = %d",
+        $product_id
+    ));
+
+    $ids = $wpdb->get_col($wpdb->prepare(
+        "SELECT DISTINCT i.order_id
+         FROM {$wpdb->prefix}woocommerce_order_items i
+         JOIN {$wpdb->prefix}woocommerce_order_itemmeta m
+            ON m.order_item_id = i.order_item_id
+         WHERE i.order_item_type = 'line_item'
+           AND m.meta_key = '_product_id'
+           AND m.meta_value = %s",
+        (string) $product_id
+    ));
+
+    $booked_items = $wpdb->get_col($wpdb->prepare(
+        "SELECT DISTINCT order_item_id
+         FROM {$ledger}
+         WHERE product_id = %d
+           AND movement_type IN ('sale', 'writeoff')
+           AND order_item_id IS NOT NULL",
+        $product_id
+    ));
+
+    $booked_items = array_map('intval', $booked_items);
+
+    $rows = [];
+    $completed = 0;
+    $written_off = 0;
+
+    $format_date = static function ($date) {
+        return $date
+            ? wp_date('d.m.Y H:i:s', $date->getTimestamp())
+            : '';
+    };
+
+    foreach ($ids as $id) {
+        $order = wc_get_order($id);
+
+        if (!$order) continue;
+
+        $status = $order->get_status();
+
+        if (!in_array($status, ['completed', 'written-off'], true)) {
+            continue;
+        }
+
+        $completed_date = $order->get_date_completed();
+        $written_off_date = $order->get_meta('_plnt_pa_written_off_at');
+
+        $event_date = $status === 'completed'
+            ? ($completed_date
+                ? wp_date('Y-m-d H:i:s', $completed_date->getTimestamp())
+                : '')
+            : (string) $written_off_date;
+
+        foreach ($order->get_items() as $item_id => $item) {
+            if ((int) $item->get_product_id() !== $product_id) {
+                continue;
+            }
+
+            $qty = (float) $item->get_quantity();
+
+            $booked = in_array((int) $item_id, $booked_items, true);
+
+            $included = $baseline
+                && $event_date
+                && $event_date >= $baseline . ' 00:00:00'
+                && !$booked;
+
+            if ($included) {
+                if ($status === 'completed') {
+                    $completed += $qty;
+                } else {
+                    $written_off += $qty;
+                }
+            }
+
+            $rows[] = [
+                'order_id'    => $id,
+                'item_id'     => $item_id,
+                'url'         => $order->get_edit_order_url(),
+                'status'      => wc_get_order_status_name($status),
+                'created'     => $format_date($order->get_date_created()),
+                'completed'   => $format_date($completed_date),
+                'written_off' => $written_off_date,
+                'event_date'  => $event_date,
+                'qty'         => $qty,
+                'booked'      => $booked,
+                'included'    => $included,
+            ];
+        }
+    }
+
+    usort($rows, static function ($a, $b) {
+        if ($a['included'] !== $b['included']) {
+            return $b['included'] <=> $a['included'];
+        }
+
+        return strcmp($b['event_date'], $a['event_date']);
+    });
+
+    $accounting = (float) $wpdb->get_var($wpdb->prepare(
+        "SELECT COALESCE(SUM(quantity), 0)
+         FROM {$ledger}
+         WHERE product_id = %d",
+        $product_id
+    ));
+
+    $actual = round($accounting - $completed - $written_off, 3);
+
+    ob_start();
+    ?>
+
+    <style>
+        body {
+            max-width: none !important;
+        }
+
+        .debug-summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin: 20px 0;
+        }
+
+        .debug-stat {
+            background: #f6f7f7;
+            border: 1px solid #dcdcde;
+            border-radius: 5px;
+            padding: 14px 18px;
+            min-width: 130px;
+        }
+
+        .debug-stat span {
+            display: block;
+            color: #646970;
+            font-size: 12px;
+            margin-bottom: 6px;
+        }
+
+        .debug-stat strong {
+            font-size: 22px;
+        }
+
+        .debug-scroll {
+            overflow-x: auto;
+        }
+
+        .debug-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        .debug-table th,
+        .debug-table td {
+            padding: 10px 12px;
+            border: 1px solid #dcdcde;
+            text-align: left;
+            white-space: nowrap;
+        }
+
+        .debug-table th {
+            background: #f0f0f1;
+        }
+
+        .debug-table tr.debug-included {
+            background: #fcdddd;
+        }
+
+        .debug-table tr.debug-excluded {
+            color: #646970;
+        }
+
+        .debug-danger {
+            color: #d63638;
+        }
+
+        .debug-success {
+            color: #008a20;
+        }
+
+        .debug-links {
+            display: flex;
+            gap: 20px;
+            margin: 15px 0;
+        }
+    </style>
+
+    <h1>Диагностика заказов товара #<?php echo $product_id; ?></h1>
+
+    <h2>
+        <a href="<?php echo esc_url(get_edit_post_link($product_id, 'raw')); ?>">
+            <?php echo esc_html($product->get_name()); ?>
+        </a>
+    </h2>
+
+    <p>
+        Артикул: <strong><?php echo esc_html($product->get_sku()); ?></strong>
+    </p>
+
+    <p>
+        Граница подготовительного расчёта:
+        <strong>
+            <?php echo esc_html($baseline ? $baseline . ' 00:00:00' : 'Не установлена'); ?>
+        </strong>
+    </p>
+
+    <p>
+        Часовой пояс: <?php echo esc_html(wp_timezone_string()); ?>
+    </p>
+
+    <div class="debug-links">
+        <a href="<?php echo esc_url(admin_url('admin.php?plnt_ledger=' . $product_id)); ?>">
+            Посмотреть ledger
+        </a>
+
+        <a href="<?php echo esc_url(get_edit_post_link($product_id, 'raw')); ?>">
+            Карточка товара
+        </a>
+    </div>
+
+    <div class="debug-summary">
+
+        <div class="debug-stat">
+            <span>Учётный остаток</span>
+            <strong><?php echo esc_html($accounting); ?></strong>
+        </div>
+
+        <div class="debug-stat">
+            <span>Выполнено, ещё не учтено</span>
+            <strong class="debug-danger">
+                <?php echo esc_html($completed); ?>
+            </strong>
+        </div>
+
+        <div class="debug-stat">
+            <span>Списано, ещё не учтено</span>
+            <strong class="debug-danger">
+                <?php echo esc_html($written_off); ?>
+            </strong>
+        </div>
+
+        <div class="debug-stat">
+            <span>Расчётный фактический остаток</span>
+            <strong class="<?php echo $actual < 0 ? 'debug-danger' : 'debug-success'; ?>">
+                <?php echo esc_html($actual); ?>
+            </strong>
+        </div>
+
+        <div class="debug-stat">
+            <span>Сохранённый фактический остаток</span>
+            <strong>
+                <?php echo esc_html(get_post_meta($product_id, '_plnt_pa_actual_qty', true)); ?>
+            </strong>
+        </div>
+
+        <div class="debug-stat">
+            <span>Остаток WooCommerce</span>
+            <strong>
+                <?php echo esc_html($product->get_stock_quantity()); ?>
+            </strong>
+        </div>
+
+    </div>
+
+    <p>
+        <strong>Формула:</strong>
+        <?php echo esc_html("$accounting − $completed − $written_off = $actual"); ?>
+    </p>
+
+    <h2>Выполненные и списанные заказы</h2>
+
+    <p>Красным выделены позиции, попадающие в расчёт выбытия по подготовительной границе.</p>
+
+    <p>Всего позиций: <?php echo count($rows); ?></p>
+
+    <div class="debug-scroll">
+        <table class="debug-table">
+            <thead>
+                <tr>
+                    <th>Заказ</th>
+                    <th>ID позиции</th>
+                    <th>Статус</th>
+                    <th>Создан</th>
+                    <th>Выполнен</th>
+                    <th>Списан</th>
+                    <th>Кол-во</th>
+                    <th>Учтено в ledger</th>
+                    <th>Попадает в расчёт</th>
+                </tr>
+            </thead>
+            <tbody>
+
+                <?php foreach ($rows as $row): ?>
+                    <tr class="<?php echo $row['included'] ? 'debug-included' : 'debug-excluded'; ?>">
+
+                        <td>
+                            <a href="<?php echo esc_url($row['url']); ?>" target="_blank" rel="noopener">
+                                #<?php echo esc_html($row['order_id']); ?>
+                            </a>
+                        </td>
+
+                        <td><?php echo esc_html($row['item_id']); ?></td>
+                        <td><?php echo esc_html($row['status']); ?></td>
+                        <td><?php echo esc_html($row['created'] ?: '—'); ?></td>
+                        <td><?php echo esc_html($row['completed'] ?: '—'); ?></td>
+                        <td><?php echo esc_html($row['written_off'] ?: '—'); ?></td>
+                        <td><?php echo esc_html($row['qty']); ?></td>
+                        <td><?php echo $row['booked'] ? 'Да' : 'Нет'; ?></td>
+                        <td>
+                            <?php if ($row['included']): ?>
+                                <strong class="debug-danger">Да</strong>
+                            <?php else: ?>
+                                Нет
+                            <?php endif; ?>
+                        </td>
+
+                    </tr>
+                <?php endforeach; ?>
+
+                <?php if (!$rows): ?>
+                    <tr>
+                        <td colspan="9">Заказы отсутствуют.</td>
+                    </tr>
+                <?php endif; ?>
+
+            </tbody>
+        </table>
+    </div>
+
+    <?php
+
+    wp_die(ob_get_clean(), 'Диагностика заказов товара', [
+        'response' => 200,
+    ]);
 });
