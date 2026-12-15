@@ -31,6 +31,8 @@ require get_template_directory() . '/includes/dev-support.php';
 
 require get_template_directory() . '/includes/helpers.php';
 
+require get_template_directory() . '/includes/login-select.php';
+
 /** Add functions fields for admin */
 require get_template_directory() . '/includes/admin-fields.php';
 require get_template_directory() . '/includes/admin/opening-import.php';
@@ -72,6 +74,9 @@ require get_template_directory() . '/includes/ajax-search.php';
 require get_template_directory() . '/includes/metrika.php';
 /** Add Feed xml creation*/
 require get_template_directory() . '/includes/xml/create_xml_task.php';
+require get_template_directory() . '/includes/xml/avito-description.php';
+require get_template_directory() . '/includes/xml/create_avito_xml.php';
+
 /** Add recaptcha*/
 // require get_template_directory() . '/includes/wc-recapthca.php';
 

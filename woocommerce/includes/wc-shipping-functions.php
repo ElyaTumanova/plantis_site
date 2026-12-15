@@ -18,7 +18,7 @@ function plnt_set_initials() {
     // Выбранная по умолчанию дата — завтра; после 20:00 для завтра сохраняется срочный тариф.
     WC()->session->set('isUrgent', $hour >= 20 ? '1' : '0');
 
-    WC()->session->set('isLate', '0' );
+    WC()->session->set( 'additional_delivery_interval', '' );
     WC()->session->set('is_courier_deliv_flag', '0' );
     if($expensive_day_markup_delivery && $exp_days && in_array($today, $exp_days)) {
       WC()->session->set('isExpensive', '1' );
@@ -28,7 +28,6 @@ function plnt_set_initials() {
 
     if ( plnt_is_backorder() || plnt_is_treez_backorder()) {
       WC()->session->set('isUrgent', '0' );
-      WC()->session->set('isLate', '0' );
       WC()->session->set('isExpensive', '0' );
     }
 };
@@ -72,7 +71,6 @@ function plnt_check() {
 
     // if($local_pickup === $chosen_methods[0]) {
     //     echo 'hi';
-    //     WC()->session->set('isLate', '0' );  
     // }
     // $isbackorders = plnt_is_backorder();
     // echo 'isback '.$isbackorders.'  ';
@@ -81,7 +79,7 @@ function plnt_check() {
     // echo 'hiAjax '.(WC()->session->get('hiAjax' )).'  ';
     // echo 'hiInit '.(WC()->session->get('hiInit' )).'  ';
     // echo 'isback2 '.(WC()->session->get('isBackorder' )).'  ';
-    echo 'isLate '.(WC()->session->get('isLate' )).'  ';
+    echo 'deliveryInterval ' . esc_html( WC()->session->get( 'additional_delivery_interval', '' ) ) . '  ';
     echo 'isExpensive '.(WC()->session->get('isExpensive' )).'  ';
     echo '<br>';
     date_default_timezone_set('Europe/Moscow');
@@ -106,18 +104,18 @@ add_action( 'wp_ajax_nopriv_get_urgent_shipping', 'plnt_get_urgent_shipping' );
 function plnt_get_urgent_shipping() {
   // Безопасная обработка значений
     $is_urgent = sanitize_text_field( $_POST['isUrgent'] ?? '' );
-    $is_late   = sanitize_text_field( $_POST['isLate'] ?? '' );
+    $interval = plnt_validate_delivery_interval( wp_unslash( $_POST['additional_delivery_interval'] ?? '' ) );
     $is_expensive   = sanitize_text_field( $_POST['isExpensive'] ?? '' );
 
     // Запись в сессию WooCommerce
     WC()->session->set( 'isUrgent', $is_urgent );
-    WC()->session->set( 'isLate', $is_late );
+    WC()->session->set( 'additional_delivery_interval', $interval );
     WC()->session->set( 'isExpensive', $is_expensive );
 
     // Можно вернуть успех для отладки
     wp_send_json_success([
         'isUrgent' => $is_urgent,
-        'isLate' => $is_late,
+        'additional_delivery_interval' => $interval,
         'isExpensive' => $is_expensive,
         'message' => 'Флаги обновлены'
     ]);
@@ -127,14 +125,13 @@ function plnt_get_urgent_shipping() {
 
 add_action( 'woocommerce_checkout_update_order_review', 'plnt_refresh_shipping_methods', 10, 1 );
 function plnt_refresh_shipping_methods( $post_data ){
-  // Если хотя бы один из флагов равен '1', сбрасываем кэш способов доставки
-  $has_flag = ( WC()->session->get('isUrgent') === '1' ) || ( WC()->session->get('isLate') === '1') || ( WC()->session->get('isExpensive') === '1' );
+  parse_str( $post_data, $checkout_fields );
+  $interval = plnt_validate_delivery_interval( $checkout_fields['additional_delivery_interval'] ?? '' );
+  WC()->session->set( 'additional_delivery_interval', $interval );
 
-  $bool = ! $has_flag;
-
-  // Обязательно для корректной перерасчётки способов доставки
-  foreach ( WC()->cart->get_shipping_packages() as $package_key => $package ){
-      WC()->session->set( 'shipping_for_package_' . $package_key, $bool );
+  // Пересчитываем и при снятии надбавки, включая переход на интервал с ценой 0.
+  foreach ( WC()->cart->get_shipping_packages() as $package_key => $package ) {
+      WC()->session->__unset( 'shipping_for_package_' . $package_key );
   }
   WC()->cart->calculate_shipping();
 }
@@ -155,7 +152,8 @@ function plnt_shipping_conditions( $rates, $package ) {
     global $delivery_long_dist;
     global $delivery_pochta;
 
-    $expensive_interval_markup_delivery = plnt_delivery_option('expensive_interval_markup_delivery');
+    $interval_markups = plnt_get_delivery_interval_markups();
+    $selected_interval = WC()->session->get( 'additional_delivery_interval', '' );
 
     $chosen_methods = WC()->session->get( 'chosen_shipping_methods' );
 
@@ -172,11 +170,11 @@ function plnt_shipping_conditions( $rates, $package ) {
       $delivery_markup_in_mkad = $delivery_murkup['in_mkad'];
       $delivery_markup_out_mkad = $delivery_murkup['out_mkad'];
 
-      // //проверяем срочную доставку и позднюю доставку
-
-      if (WC()->session->get('isLate') === '1') {
-        $delivery_markup_in_mkad += $expensive_interval_markup_delivery;
-        $delivery_markup_out_mkad += $expensive_interval_markup_delivery;
+      if ( WC()->session->get( 'isUrgent' ) !== '1' && ! $isSmallHolidayTariffOn
+          && ! plnt_is_backorder() && ! plnt_is_treez_backorder() ) {
+        $interval_markup = $interval_markups[ $selected_interval ] ?? 0;
+        $delivery_markup_in_mkad += $interval_markup;
+        $delivery_markup_out_mkad += $interval_markup;
       }
 
       if (WC()->session->get('isUrgent') === '1') {

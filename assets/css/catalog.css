@@ -660,7 +660,6 @@
   align-items: center;
   column-gap: 8px;
 }
-
 span.page-numbers,
 a.page-numbers {
   display: flex;
@@ -679,6 +678,17 @@ a.page-numbers {
   }
 }
 
+@media (max-width: 420px) {
+  .woocommerce-pagination ul.page-numbers, .woocommerce-pagination .nav-links {
+    column-gap: 3px;
+  }
+   span.page-numbers,
+    a.page-numbers {
+      width: 35px;
+      height: 35px;
+    }
+}
+
 span.page-numbers.current {
   background-color: var(--green-l-color);
   color: var(--accent-color);
@@ -690,3 +700,9 @@ span.page-numbers.current {
 }
 
 
+/* Баннер в каталоге */
+
+.card__banner--catalog {
+  padding: 0;
+  overflow: hidden;
+}

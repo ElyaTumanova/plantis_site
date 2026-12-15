@@ -383,7 +383,57 @@
         }
 
         initializeTermSelect($categories, 'product_cat', 'Поиск категорий…');
-        initializeTermSelect($tags, 'product_tag', 'Поиск меток…');
+
+        // Метки: весь список с визуальными чекбоксами и локальным поиском.
+        // Загружаем один раз при первом открытии, чтобы не замедлять появление модалки.
+        let tagsLoaded = false;
+        let tagsLoading = null;
+        $tags[selectPlugin]({
+            width: '100%',
+            placeholder: 'Выберите метки…',
+            dropdownParent: $modal,
+            closeOnSelect: false,
+            minimumResultsForSearch: 0,
+            templateResult: function (item) {
+                if (!item.id) return item.text;
+                return $('<span class="plnt-express-tag-option"/>')
+                    .append($('<span class="plnt-express-tag-option__checkbox" aria-hidden="true"/>'))
+                    .append($('<span/>').text(item.text));
+            },
+        });
+
+        $tags.on('select2:opening', function (event) {
+            if (tagsLoaded) return;
+            event.preventDefault();
+            if (tagsLoading) return;
+
+            tagsLoading = $.ajax({
+                url: config.ajaxUrl,
+                method: 'GET',
+                dataType: 'json',
+                data: {
+                    action: 'plnt_express_search_terms',
+                    nonce: config.nonce,
+                    taxonomy: 'product_tag',
+                    search: '',
+                    all: '1',
+                },
+            }).done(function (response) {
+                if (!response.success) {
+                    showError('Не удалось загрузить метки. Попробуйте открыть список снова.');
+                    return;
+                }
+                (response.data.results || []).forEach(function (item) {
+                    $tags.append(new Option(item.text, String(item.id), false, false));
+                });
+                tagsLoaded = true;
+                $tags[selectPlugin]('open');
+            }).fail(function () {
+                showError('Не удалось загрузить метки. Попробуйте открыть список снова.');
+            }).always(function () {
+                tagsLoading = null;
+            });
+        });
         if (!$brands.prop('disabled')) {
             initializeTermSelect($brands, 'product_brand', 'Поиск брендов…');
         }
