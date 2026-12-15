@@ -22,8 +22,6 @@ $large_markup_delivery_out_mkad = plnt_delivery_option('large_markup_delivery_ou
 $urgent_markup_delivery = plnt_delivery_option('urgent_markup_delivery');
 $urgent_markup_delivery_large = plnt_delivery_option('urgent_markup_delivery_large');
 
-$late_markup_delivery = carbon_get_theme_option('late_markup_delivery');
-
 $min_free_delivery = plnt_delivery_option('min_free_delivery');
 
 $isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff') == '1';

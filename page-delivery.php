@@ -18,8 +18,7 @@ get_header(); ?>
     $urgent_markup_delivery = plnt_delivery_option('urgent_markup_delivery');
     $urgent_markup_delivery_large = plnt_delivery_option('urgent_markup_delivery_large');
 
-    $expensive_interval_markup_delivery = plnt_delivery_option('expensive_interval_markup_delivery');
-    $expensive_interval_delivery = plnt_delivery_option('expensive_interval_delivery');
+    $interval_markups = plnt_get_delivery_interval_markups();
 
     $isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff') == '1';
     $isHolidayCourierTariff = plnt_delivery_option('is_holiday_courier_tariff') == '1';
@@ -169,10 +168,13 @@ get_header(); ?>
 
         <p>Мы работаем без выходных, поэтому <strong>доставка осуществляется каждый день.</strong></p>
         <ul class="delivery__intervals">
-          <?php foreach ($intervals as $interval): ?>
-            <li>с <?= str_replace(' - ', ' до ', $interval); ?><?= ($interval == $expensive_interval_delivery)
-                ? '<span> + ' . (int)$expensive_interval_markup_delivery . ' рублей к стоимости доставки</span>'
-                : '' ?></li>
+          <?php foreach ( $interval_markups as $interval => $markup ) : ?>
+              <li>
+                  с <?= esc_html( str_replace( ' - ', ' до ', $interval ) ); ?>
+                  <?php if ( $markup > 0 ) : ?>
+                      <span> + <?= esc_html( number_format_i18n( $markup, $markup == floor( $markup ) ? 0 : 2 ) ); ?> ₽ к стоимости доставки</span>
+                  <?php endif; ?>
+              </li>
           <?php endforeach; ?>
         </ul>
     

@@ -24,6 +24,12 @@ $current_hour = (int) current_datetime()->format('G');
 
 <div class="card__banners-wrap">
 
+	<?php
+	if ( $product->is_on_sale() ) {
+			plnt_get_ad_banner( 'card__banner--add' );
+	}
+	?>
+
 	<?php if ( $parentCatId === $plants_cat_id ) : ?>
 
 		<?php if ($stock_status === 'instock' ) : ?>

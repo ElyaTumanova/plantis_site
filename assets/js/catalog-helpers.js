@@ -64,6 +64,7 @@ jQuery(document).on('plnt_catalog_updated', () => {
   setSearchFilterField()
   setdiametrFilterScroll()
   initCatalogSidebarSticky()
+  plntUpdateCatalogBanners()
 })
 
 // jQuery(document).on('berocket_ajax_filtering_end', () => {
@@ -142,6 +143,8 @@ if(gridButton && catalogWrap) {
         catalogGrid.classList.remove ('in-row');
         gridButton.disabled = true;
         rowsButton.disabled = false;
+
+        plntUpdateCatalogBanners()
     };
     
     function make_3_grid_columns () {
@@ -150,6 +153,8 @@ if(gridButton && catalogWrap) {
         catalogGrid.classList.add ('in-row');
         gridButton.disabled = false;
         rowsButton.disabled = true;
+        
+        plntUpdateCatalogBanners()
     };
 };
 
@@ -285,3 +290,161 @@ document.querySelectorAll('.product').forEach(card => {
     video.load()
   })
 })
+
+
+/*--------------------------------------------------------------
+# Баннеры внутри каталога
+--------------------------------------------------------------*/
+
+
+function plntUpdateCatalogBanners() {
+  const catalog = document.querySelector('.catalog__grid .products')
+
+  if (!catalog) return
+
+  const banners = [
+    ...catalog.querySelectorAll(':scope > .card__banner--catalog')
+  ]
+
+  if (!banners.length) return
+
+  const products = [
+    ...catalog.children
+  ].filter(item => item.classList.contains('product'))
+
+  const width = window.innerWidth
+  const isMobile = width < 560
+  const isRows = catalog.classList.contains('in-row')
+  const isWide = width > 1280
+
+  // Для новых баннеров запоминаем начало страницы.
+  // PHP размещает их после position_base.
+  banners.forEach(banner => {
+    if (banner.dataset.pageStart !== undefined) return
+
+    let productsBefore = 0
+    let sibling = banner.previousElementSibling
+
+    while (sibling) {
+      if (sibling.classList.contains('product')) {
+        productsBefore++
+      }
+
+      sibling = sibling.previousElementSibling
+    }
+
+    const basePosition = Number(banner.dataset.positionBase)
+
+    banner.dataset.pageStart = String(
+      Math.max(0, productsBefore - basePosition)
+    )
+  })
+
+  // Определяем начало каждой загруженной страницы.
+  const pageStarts = [
+    ...new Set(
+      banners.map(banner => Number(banner.dataset.pageStart))
+    )
+  ].sort((a, b) => a - b)
+
+  // Рассчитываем позиции баннеров.
+  const items = banners.map((banner, index) => {
+    const pageStart = Number(banner.dataset.pageStart)
+
+    const desktopPosition = Number(
+      banner.dataset.positionDesktop
+    )
+
+    const mobilePosition = Number(
+      banner.dataset.positionMobile
+    )
+
+    const rowsPosition = Number(
+      banner.dataset.positionRows
+    )
+
+    const pageSize = Number(
+      banner.dataset.pageSize
+    )
+
+    let localPosition
+
+    if (isMobile) {
+      // Менее 560 px — независимо от класса.
+      localPosition = mobilePosition
+
+    } else if (!isWide) {
+      // От 560 до 1280 px — всегда сетка из двух колонок.
+      localPosition = Math.ceil(desktopPosition / 2) * 2
+
+    } else if (isRows) {
+      // Более 1280 px и .in-row.
+      localPosition = rowsPosition
+
+    } else {
+      // Более 1280 px, обычная сетка.
+      localPosition = desktopPosition
+    }
+
+    return {
+      banner,
+      pageStart,
+      pageSize,
+      position: pageStart + localPosition,
+      index
+    }
+  })
+
+  // Сортируем по фактической позиции.
+  items.sort((a, b) => {
+    return a.position - b.position || a.index - b.index
+  })
+
+  const anchors = new Map()
+
+  items.forEach(({ banner, position, pageStart, pageSize }) => {
+
+    // Начало следующей страницы, если она загружена.
+    const nextPageStart = pageStarts.find(
+      start => start > pageStart
+    ) ?? products.length
+
+    // Не позволяем баннеру выйти за пределы страницы.
+    const pageEnd = Math.min(
+      nextPageStart,
+      pageSize > 0 ? pageStart + pageSize : products.length,
+      products.length
+    )
+
+    if (
+      !Number.isInteger(position) ||
+      position <= pageStart ||
+      position > pageEnd
+    ) {
+      banner.hidden = true
+      return
+    }
+
+    banner.hidden = false
+
+    // Несколько баннеров после одного товара
+    // размещаем последовательно.
+    const anchor = anchors.get(position) || products[position - 1]
+
+    anchor.after(banner)
+
+    anchors.set(position, banner)
+  })
+}
+
+// Первоначальное размещение.
+document.addEventListener(
+  'DOMContentLoaded',
+  plntUpdateCatalogBanners
+)
+
+// Перерасчёт при изменении ширины экрана.
+// window.addEventListener(
+//   'resize',
+//   plntUpdateCatalogBanners
+// )

@@ -122,6 +122,13 @@ function plnt_category_attrs_render( $term ): void {
     $saved = is_array( $saved ) ? $saved : array();
     $data  = array();
 
+    // В этих строках атрибут задан заранее, а значения выбираются для категории при необходимости.
+    $default_slugs = array( 'poliv', 'полив_фильтр', 'vlazhnost', 'svet', 'фосвещение' );
+    $default_taxonomies = array();
+    foreach ( $default_slugs as $slug ) {
+        $default_taxonomies[] = wc_attribute_taxonomy_name( $slug );
+    }
+
     foreach ( plnt_category_attrs_get_attributes() as $taxonomy => $label ) {
         $terms = get_terms( array( 'taxonomy' => $taxonomy, 'hide_empty' => false ) );
         $values = array();
@@ -145,6 +152,7 @@ function plnt_category_attrs_render( $term ): void {
             document.addEventListener('DOMContentLoaded', function () {
                 const attributes = <?php echo wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
                 const saved = <?php echo wp_json_encode( $saved, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
+                const defaultTaxonomies = <?php echo wp_json_encode( $default_taxonomies, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
                 const container = document.getElementById('plnt-category-attributes');
                 const addButton = document.getElementById('plnt-category-attribute-add');
                 let nextIndex = 0;
@@ -167,7 +175,6 @@ function plnt_category_attrs_render( $term ): void {
 
                     const attrSelect = document.createElement('select');
                     attrSelect.name = 'plnt_category_attr_taxonomy[' + index + ']';
-                    attrSelect.required = true;
                     attrSelect.style.cssText = 'width:250px;max-width:100%;min-height:36px;';
                     attrSelect.setAttribute('aria-label', 'Атрибут');
                     addOption(attrSelect, '', 'Выберите атрибут');
@@ -179,7 +186,6 @@ function plnt_category_attrs_render( $term ): void {
                     const valueSelect = document.createElement('select');
                     valueSelect.name = 'plnt_category_attr_term_ids[' + index + '][]';
                     valueSelect.multiple = true;
-                    valueSelect.required = true;
                     valueSelect.style.cssText = 'width:100%;min-width:250px;';
                     valueSelect.setAttribute('aria-label', 'Значения атрибута');
 
@@ -235,7 +241,15 @@ function plnt_category_attrs_render( $term ): void {
                     });
                 }
 
-                grouped.forEach((ids, taxonomy) => addRow(taxonomy, ids));
+                // Предустановленные атрибуты показываем первыми, не дублируя сохранённые.
+                defaultTaxonomies.forEach(taxonomy => {
+                    if (!attributes[taxonomy]) return;
+                    addRow(taxonomy, grouped.get(taxonomy) || []);
+                    grouped.delete(taxonomy);
+                });
+                grouped.forEach((ids, taxonomy) => {
+                    if (attributes[taxonomy]) addRow(taxonomy, ids);
+                });
                 addButton.addEventListener('click', () => addRow());
             });
             </script>

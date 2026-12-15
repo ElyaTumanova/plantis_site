@@ -124,6 +124,9 @@ function plnt_plant_cross_sell_render_group( array $group, $index, array $catego
     <div class="plnt-link-group" data-group-id="<?php echo esc_attr( $id ); ?>">
         <div class="plnt-link-group__heading">
             <span class="plnt-link-group__handle dashicons dashicons-move" title="Перетащить группу" aria-hidden="true"></span>
+            <button type="button" class="plnt-link-group__toggle button-link" aria-expanded="true" aria-label="Свернуть или развернуть группу">
+                <span class="dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span>
+            </button>
             <strong class="plnt-link-group__heading-title"><?php echo esc_html( $name ?: 'Новая группа' ); ?></strong>
             <button class="button-link-delete plnt-link-group__remove" type="button">Удалить группу</button>
         </div>
@@ -215,8 +218,7 @@ function plnt_plant_cross_sell_render_settings_page(): void {
             <a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=plnt-product-upsells' ) ); ?>">Апсейлы растений</a>
         </nav>
         <h2 id="plnt-cross-sells">Кросс-сейлы растений</h2>
-        <p>Внутри группы категории и метки работают по принципу <strong>ИЛИ</strong>: достаточно совпадения
-            хотя бы одной категории или одной метки. Каждый термин можно выбрать только в одной группе.
+        <p>Категории и метки работают по принципу <strong>И</strong>: при заполнении обоих полей требуется совпадение хотя бы одной категории и одной метки. Если заполнено только одно поле, учитывается только оно. Категории можно использовать в нескольких группах, а каждую метку — только в одной.
             Если товар подходит нескольким группам, используется первая по порядку.</p>
 
         <?php if ( isset( $_GET['updated'] ) ) : ?>
@@ -235,7 +237,7 @@ function plnt_plant_cross_sell_render_settings_page(): void {
                 <span class="plnt-links-settings__save-status" id="plnt-links-save-status">Все изменения сохранены</span>
                 <button type="submit" class="button button-primary">Сохранить настройки групп</button>
             </div>
-            <p class="description">Сначала сохраните изменения. Массовое обновление кроссейлов доступно в разделе «Дополнительные действия с группой» и выполняется отдельно.</p>
+            <p class="description">Сначала сохраните изменения. Обновление выполняется по сохранённым настройкам.</p>
 
             <div id="plnt-link-groups">
                 <?php foreach ( $groups as $index => $group ) : ?>
@@ -246,6 +248,64 @@ function plnt_plant_cross_sell_render_settings_page(): void {
             <p><button type="button" class="button" id="plnt-link-add-group">Добавить группу</button></p>
             <?php submit_button( 'Сохранить настройки' ); ?>
         </form>
+
+        <details class="plnt-links-settings__maintenance">
+            <summary>Дополнительные действия: массовое обновление</summary>
+            <p>Пересчитать кросс-сейлы по последним сохранённым настройкам всех групп.</p>
+            <button type="button" class="button" id="plnt-cross-sell-sync-all" <?php disabled( ! plnt_plant_cross_sell_root_category() ); ?>>Обновить все кросс-сейлы</button>
+            <span id="plnt-cross-sell-sync-all-result" role="status" aria-live="polite"></span>
+        </details>
+
+        <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const button = document.getElementById('plnt-cross-sell-sync-all');
+            const result = document.getElementById('plnt-cross-sell-sync-all-result');
+            const groups = <?php echo wp_json_encode( array_values( array_column( $groups, 'id' ) ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
+            const form = document.getElementById('plnt-links-settings-form');
+            button.addEventListener('click', async function () {
+                if (!groups.length) {
+                    result.textContent = 'Нет сохранённых групп.';
+                    return;
+                }
+                if (!window.confirm('Обновить все группы по сохранённым настройкам? Несохранённые изменения не учитываются.')) return;
+                const controls = Array.from(form.querySelectorAll('button, input, select')).filter(el => !el.disabled);
+                controls.forEach(el => el.disabled = true);
+                button.disabled = true;
+                let processed = 0;
+                try {
+                    for (let i = 0; i < groups.length; i++) {
+                        let offset = 0;
+                        let done = false;
+                        while (!done) {
+                            result.textContent = `Группа ${i + 1} из ${groups.length}. Обработано товаров: ${processed + offset}`;
+                            const response = await fetch(plntProductLinksSettings.ajaxUrl, {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                body: new URLSearchParams({
+                                    action: 'plnt_plant_cross_sell_sync_group',
+                                    nonce: plntProductLinksSettings.nonce,
+                                    group_id: groups[i],
+                                    offset: String(offset)
+                                })
+                            });
+                            const data = await response.json();
+                            if (!response.ok || !data.success) throw new Error(data.data?.message || 'Ошибка обновления.');
+                            if (!data.data.done && data.data.processed <= offset) throw new Error('Обновление остановлено.');
+                            offset = data.data.processed;
+                            done = data.data.done;
+                        }
+                        processed += offset;
+                    }
+                    result.textContent = `Готово. Обработано групп: ${groups.length}, товаров: ${processed}.`;
+                } catch (error) {
+                    result.textContent = 'Ошибка: ' + error.message + ' Повторите обновление.';
+                } finally {
+                    controls.forEach(el => el.disabled = false);
+                    button.disabled = false;
+                }
+            });
+        });
+        </script>
 
         <template id="plnt-link-group-template">
             <?php plnt_plant_cross_sell_render_group( array(), '__INDEX__', $categories, $tags ); ?>
@@ -273,7 +333,7 @@ function plnt_plant_cross_sell_validate_term( int $term_id, string $taxonomy ): 
         || in_array( $root_id, array_map( 'intval', get_ancestors( $term_id, 'product_cat', 'taxonomy' ) ), true ) );
 }
 
-/** Сохранение настроек. Проверка повторов выполняется и на сервере. */
+/** Сохранение настроек. Повторное использование меток проверяется на сервере. */
 add_action( 'admin_post_plnt_save_plant_cross_sell_groups', 'plnt_plant_cross_sell_save_groups' );
 
 function plnt_plant_cross_sell_save_groups(): void {
@@ -288,7 +348,7 @@ function plnt_plant_cross_sell_save_groups(): void {
         : array();
 
     $groups = array();
-    $used   = array( 'categories' => array(), 'tags' => array() );
+    $used   = array( 'tags' => array() );
     $ids    = array();
 
     foreach ( $submitted as $row ) {
@@ -325,13 +385,15 @@ function plnt_plant_cross_sell_save_groups(): void {
                     wp_die( 'В группе «' . esc_html( $name ) . '» выбрана недопустимая категория или метка.' );
                 }
 
-                if ( isset( $used[ $key ][ $term_id ] ) ) {
+                if ( 'tags' === $key && isset( $used[ $key ][ $term_id ] ) ) {
                     $term = get_term( $term_id, $taxonomy );
                     wp_die( 'Термин «' . esc_html( $term->name ) . '» уже используется в группе «'
                         . esc_html( $used[ $key ][ $term_id ] ) . '».' );
                 }
 
-                $used[ $key ][ $term_id ] = $name;
+                if ( 'tags' === $key ) {
+                    $used[ $key ][ $term_id ] = $name;
+                }
             }
 
             $group[ $key ] = $term_ids;

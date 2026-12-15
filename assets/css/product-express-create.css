@@ -263,6 +263,43 @@ body.plnt-express-open {
     max-height: 220px !important;
 }
 
+/* Список меток с чекбоксами; поиск выполняется SelectWoo по всему списку. */
+.plnt-express-tag-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.plnt-express-tag-option__checkbox {
+    display: inline-flex;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #8c8f94;
+    border-radius: 3px;
+    background: #fff;
+    box-sizing: border-box;
+}
+
+.plnt-express-modal .select2-results__option[aria-selected="true"] .plnt-express-tag-option__checkbox,
+.plnt-express-modal .select2-results__option--selected .plnt-express-tag-option__checkbox {
+    border-color: #2271b1;
+    background: #2271b1;
+}
+
+.plnt-express-modal .select2-results__option[aria-selected="true"] .plnt-express-tag-option__checkbox::after,
+.plnt-express-modal .select2-results__option--selected .plnt-express-tag-option__checkbox::after {
+    content: '';
+    width: 7px;
+    height: 4px;
+    margin-top: -2px;
+    border-left: 2px solid #fff;
+    border-bottom: 2px solid #fff;
+    transform: rotate(-45deg);
+}
+
 .plnt-express-modal .select2-container .select2-selection {
     min-height: 38px;
     border-color: #8c8f94;
