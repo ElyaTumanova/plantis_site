@@ -961,3 +961,104 @@ add_action('admin_init', function () {
 
     exit;
 });
+
+
+add_action('admin_init', function () {
+    if (!isset($_GET['plnt_ledger'])) return;
+
+    if (!current_user_can('manage_woocommerce')) {
+        wp_die('Недостаточно прав.');
+    }
+
+    global $wpdb;
+
+    $product_id = absint($_GET['plnt_ledger']);
+
+    if (!$product_id || !($product = wc_get_product($product_id))) {
+        wp_die('Товар не найден.');
+    }
+
+    $table = $wpdb->prefix . 'plnt_pa_ledger';
+
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT * FROM {$table} WHERE product_id = %d ORDER BY effective_date ASC, id ASC",
+        $product_id
+    ), ARRAY_A);
+
+    if ($wpdb->last_error) {
+        wp_die(esc_html($wpdb->last_error));
+    }
+
+    $quantity = 0;
+    $amount = 0;
+
+    foreach ($rows as $row) {
+        $quantity += (float) $row['quantity'];
+        $amount += (float) $row['amount'];
+    }
+
+    ob_start();
+    ?>
+    <style>
+        body { max-width: none !important; }
+        .ledger-summary { display: flex; gap: 30px; margin: 20px 0; }
+        .ledger-scroll { overflow-x: auto; }
+        .ledger-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .ledger-table th, .ledger-table td { padding: 10px 12px; border: 1px solid #dcdcde; text-align: left; white-space: nowrap; }
+        .ledger-table th { background: #f0f0f1; }
+        .ledger-table tbody tr:nth-child(even) { background: #f6f7f7; }
+        .ledger-positive { color: #008a20; }
+        .ledger-negative { color: #d63638; }
+    </style>
+
+    <h1>Учётные движения товара #<?php echo $product_id; ?></h1>
+
+    <h2>
+        <a href="<?php echo esc_url(get_edit_post_link($product_id, 'raw')); ?>" target="_blank" rel="noopener">
+            <?php echo esc_html($product->get_name()); ?>
+        </a>
+    </h2>
+
+    <div class="ledger-summary">
+        <div>Записей: <strong><?php echo count($rows); ?></strong></div>
+        <div>Учётный остаток: <strong><?php echo esc_html($quantity); ?> шт.</strong></div>
+        <div>Учётная стоимость: <strong><?php echo esc_html(number_format($amount, 4, '.', ' ')); ?> ₽</strong></div>
+    </div>
+
+    <?php if ($rows): ?>
+        <div class="ledger-scroll">
+            <table class="ledger-table">
+                <thead>
+                    <tr>
+                        <?php foreach (array_keys($rows[0]) as $column): ?>
+                            <th><?php echo esc_html($column); ?></th>
+                        <?php endforeach; ?>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($rows as $row): ?>
+                        <tr>
+                            <?php foreach ($row as $key => $value): ?>
+                                <?php
+                                $class = '';
+
+                                if (in_array($key, ['quantity', 'amount'], true)) {
+                                    $class = (float) $value < 0 ? 'ledger-negative' : ((float) $value > 0 ? 'ledger-positive' : '');
+                                }
+                                ?>
+                                <td class="<?php echo esc_attr($class); ?>">
+                                    <?php echo esc_html($value === null ? 'NULL' : $value); ?>
+                                </td>
+                            <?php endforeach; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php else: ?>
+        <p>Учётные движения отсутствуют.</p>
+    <?php endif; ?>
+
+    <?php
+    wp_die(ob_get_clean(), 'Учётные движения товара', ['response' => 200]);
+});
