@@ -777,6 +777,10 @@
     overflow: hidden;
 }
 
+.delivery_dates label[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
 
 #delivery_dates_field .woocommerce-input-wrapper {
   gap: 4px;

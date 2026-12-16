@@ -113,47 +113,37 @@ Contents
                 'class'         => array( 'additional_delivery_interval' ), // массив классов поля
                 'label'         => 'Интервал',
                 'label_class'   => '', // класс лейбла
-                'options'	=> array( // options for  or 
-                    '11:00 - 22:00'		=> '11:00 - 22:00', // 'значение' => 'заголовок'
-                    '11:00 - 16:00'	=> '11:00 - 16:00', // 
-                    '14:00 - 19:00'	=> '14:00 - 19:00',
-                    '18:00 - 22:00'	=> '18:00 - 22:00',
-                )
+                'options' => plnt_delivery_interval_options(),
             ),
         );
         echo "</div>";
     }
 
-    // Проверяем доступность доставки день в день на сервере.
-    // При запрете срочной доставки самовывоз остаётся доступным.
     function plnt_is_same_day_delivery_blocked() {
-        if ( ! WC()->cart || ! WC()->cart->needs_shipping() ) {
-            return false;
-        }
-
         global $local_pickup, $delivery_pochta;
-        $chosen = WC()->session ? (array) WC()->session->get('chosen_shipping_methods', array()) : array();
-        $method = $chosen[0] ?? '';
-        if ( $method === $local_pickup || $method === $delivery_pochta ) {
-            return false;
-        }
-
-        if ( check_if_large_delivery() ) {
-            return plnt_delivery_option('disable_urgent_large_delivery') == '1';
-        }
-        return plnt_delivery_option('disable_urgent_delivery') == '1';
+        $method = plnt_delivery_method();
+        return WC()->cart && WC()->cart->needs_shipping() && $method !== $local_pickup && $method !== $delivery_pochta
+            && plnt_delivery_conditions(plnt_delivery_now()->format('d.m'))['deliveryBlocked'];
     }
 
-    // При отправке формы не полагаемся только на JS / disabled radio.
-    add_action( 'woocommerce_after_checkout_validation', 'plnt_validate_urgent_delivery_date', 10000, 2 );
-    function plnt_validate_urgent_delivery_date( $data, $errors ) {
-        if ( ! plnt_is_same_day_delivery_blocked() ) {
+    // Проверяем дату и интервал на сервере, после объединения стандартных ошибок.
+    add_action('woocommerce_after_checkout_validation', 'plnt_validate_urgent_delivery_date', 10000, 2);
+    function plnt_validate_urgent_delivery_date($data, $errors) {
+        $method = sanitize_text_field($data['shipping_method'][0] ?? plnt_delivery_method());
+        if (!plnt_delivery_uses_date($method)) return;
+        $date = sanitize_text_field(wp_unslash($_POST['delivery_dates'] ?? ''));
+        if (!plnt_delivery_date_allowed($date, $method)) {
+            $errors->add('plnt_delivery_date', 'Выберите доступную дату доставки или самовывоза.');
             return;
         }
-        $date = sanitize_text_field( (string) ( $data['delivery_dates'] ?? $_POST['delivery_dates'] ?? '' ) );
-        $today = wp_date( 'd.m', null, new DateTimeZone('Europe/Moscow') );
-        if ( $date === $today ) {
-            $errors->add( 'plnt_urgent_disabled', 'Доставка сегодня недоступна. Выберите другую дату.' );
+        if (plnt_delivery_uses_interval($date, $method)) {
+            $interval = sanitize_text_field(wp_unslash($_POST['additional_delivery_interval'] ?? ''));
+            if (!in_array($interval, plnt_delivery_conditions($date)['intervals'], true)) {
+                $errors->add('plnt_delivery_interval', 'Выберите доступный интервал доставки.');
+            }
+        }
+        if (plnt_delivery_courier_flag($method) && ($data['payment_method'] ?? '') === 'tbank') {
+            $errors->add('plnt_delivery_payment', 'Для доставки по тарифу курьерской службы выберите другой способ оплаты.');
         }
     }
 
@@ -164,31 +154,8 @@ Contents
         return;
       }
 
-        $days = array();
-
-        $weekend_string = carbon_get_theme_option('weekend');
-        $weekend_array = explode( ",", $weekend_string);
-
-        date_default_timezone_set('Europe/Moscow');
-        $hour = date("H");
-
-        if ($hour >=18) {
-            $days_start = 1;
-            $days_amount = 14;
-        } else {
-            $days_start = 0;
-            $days_amount = 13;
-        }
-
-        for ($i = $days_start; $i <= $days_amount;  $i++) {
-            $day = date('d.m', time() + 86400*$i);
-            if (in_array($day, $weekend_array)) {
-                $days_amount ++;
-            } else {
-                array_push($days, $day);
-            }
-        }
-        echo "<div class='delivery_wrap'>";
+        $days = plnt_delivery_dates();
+        echo '<div class="delivery_wrap">';
         echo '<h3 class="delivery_wrap__title">Дата доставки (самовывоза)</h3>';
         echo '<div class="delivery_slider-wrap">';
         
@@ -201,22 +168,7 @@ Contents
                 'class'         => array( 'delivery_dates', 'swiper' ), // массив классов поля
                 'label'         => 'Дата доставки (самовывоза)',
                 'label_class'   => array( 'delivery_dates_label', 'swiper-slide' ), // класс лейбла
-                'options'	=> array( // options for  or 
-                    $days[0]		=> $days[0], // 'значение' => 'заголовок'
-                    $days[1]		=> $days[1], // 'значение' => 'заголовок'
-                    $days[2]		=> $days[2], // 'значение' => 'заголовок'
-                    $days[3]		=> $days[3], // 'значение' => 'заголовок'
-                    $days[4]		=> $days[4], // 'значение' => 'заголовок'
-                    $days[5]		=> $days[5], // 'значение' => 'заголовок'
-                    $days[6]		=> $days[6], // 'значение' => 'заголовок'
-                    $days[7]		=> $days[7], // 'значение' => 'заголовок'
-                    $days[8]		=> $days[8], // 'значение' => 'заголовок'
-                    $days[9]		=> $days[9], // 'значение' => 'заголовок'
-                    $days[10]		=> $days[10], // 'значение' => 'заголовок'
-                    $days[11]		=> $days[11], // 'значение' => 'заголовок'
-                    $days[12]		=> $days[12], // 'значение' => 'заголовок'
-                    $days[13]		=> $days[13], // 'значение' => 'заголовок'
-                )
+                'options' => array_combine(array_keys($days), array_keys($days)),
             ),
         );
         echo '<div class="swiper-button-prev"></div>';
@@ -239,33 +191,20 @@ Contents
     add_action( 'woocommerce_checkout_update_order_meta', 'plnt_save_delivery_fields', 25 );
     
     function plnt_save_delivery_fields($order_id) {
-        global $delivery_pochta;
-
-        $chosen_methods = WC()->session->get('chosen_shipping_methods', array());
-        $shipping_method = $chosen_methods[0] ?? '';
-
-        // Для Почты России дата и интервал доставки не используются.
-        if ($shipping_method === $delivery_pochta) {
+        $method = plnt_delivery_method();
+        $date = WC()->session->get('plnt_delivery_date', '');
+        $interval = WC()->session->get('additional_delivery_interval', '');
+        if (plnt_delivery_uses_date($method) && $date !== '') {
+            update_post_meta($order_id, 'delivery_dates', $date);
+        } else {
             delete_post_meta($order_id, 'delivery_dates');
+        }
+        if (plnt_delivery_uses_interval($date, $method) && $interval !== '') {
+            update_post_meta($order_id, 'additional_delivery_interval', $interval);
+        } else {
             delete_post_meta($order_id, 'additional_delivery_interval');
-            return;
         }
 
-        if (!empty($_POST['delivery_dates'])) {
-            update_post_meta(
-                $order_id,
-                'delivery_dates',
-                sanitize_text_field(wp_unslash($_POST['delivery_dates']))
-            );
-        }
-
-        if (!empty($_POST['additional_delivery_interval'])) {
-            update_post_meta(
-                $order_id,
-                'additional_delivery_interval',
-                sanitize_text_field(wp_unslash($_POST['additional_delivery_interval']))
-            );
-        }
     }
 
     // // добавляем поле дата доставки в админку
@@ -294,6 +233,17 @@ Contents
     // // добавляем поле интервал доставки в админку
     add_action( 'woocommerce_admin_order_data_after_billing_address', 'plnt_print_editable_delivery_interval_field_value', 25 );
     
+    function plnt_delivery_admin_interval_options() {
+        $options = plnt_delivery_intervals();
+        foreach (plnt_delivery_rules() as $row) {
+            if (!in_array('custom', (array)($row['intervals'] ?? array()), true)) continue;
+            $value = plnt_normalize_custom_delivery_interval($row['custom_interval'] ?? '');
+            if ($value !== '') $options[] = $value;
+        }
+        $options = array_values(array_unique($options));
+        return array_combine($options, $options);
+    }
+
     function plnt_print_editable_delivery_interval_field_value( $order ){
     
         $method = get_post_meta( $order->get_id(), 'additional_delivery_interval', true );
@@ -310,13 +260,7 @@ Contents
             'label' => 'Интервал доставки',
             'wrapper_class' => 'form-field-wide',
             'value' => $method,
-            'options' => array(
-                ''                   => '— Не выбран —', // значение по умолчанию "пусто"
-                '11:00 - 22:00'		=> '11:00 - 22:00', // 'значение' => 'заголовок'
-                '11:00 - 16:00'	=> '11:00 - 16:00', 
-                '14:00 - 19:00'	=> '14:00 - 19:00',
-                '18:00 - 22:00'	=> '18:00 - 22:00',
-            )
+            'options' => array('' => '— Не выбран —') + plnt_delivery_admin_interval_options() + ($method ? array($method => $method) : array()),
         ) );
         echo '</div>';
     }
@@ -386,22 +330,13 @@ Contents
     add_action( 'woocommerce_checkout_order_review', 'my_delivery_small_oder_info', 40 );
 
     function my_delivery_small_oder_info () {
-        $min_free_delivery = plnt_delivery_option('min_free_delivery');
-        $min_small_delivery = plnt_delivery_option('min_small_delivery');
-        if ($min_free_delivery) {
-            if ( WC()->cart->subtotal < str_replace(" ","",$min_small_delivery)) {
-                $cart = str_replace(" ","",$min_small_delivery) - WC()->cart->subtotal;
-                echo '<div class="checkout__free-delivery-text">
-                Добавьте товаров на <span>'.$cart,'</span> рублей, чтобы стоимость доставки уменьшилась!</div>';
-            } else {
-                if(WC()->cart->subtotal > (str_replace(" ","",$min_free_delivery)-10000)) {
-                    if ( WC()->cart->subtotal < str_replace(" ","",$min_free_delivery)) {
-                        $cart = str_replace(" ","",$min_free_delivery) - WC()->cart->subtotal;
-                        echo '<div class="checkout__text">
-                        До бесплатной доставки внутри МКАД осталось <span>'.$cart,'</span> рублей!</div>';
-                    }
-                }
-            }	
+        global $delivery_inMKAD, $delivery_outMKAD;
+        $method = plnt_delivery_method();
+        if (!in_array($method, array($delivery_inMKAD, $delivery_outMKAD), true) || check_if_large_delivery() || plnt_delivery_courier_flag($method)) return;
+        $threshold = (float) plnt_delivery_option('min_small_delivery');
+        $subtotal = (float) WC()->cart->subtotal;
+        if ($threshold > $subtotal && (float) plnt_delivery_option('small_markup_delivery') > (float) plnt_delivery_option('medium_markup_delivery')) {
+            echo '<div class="checkout__free-delivery-text">Добавьте товаров на <span>' . esc_html($threshold - $subtotal) . '</span> рублей, чтобы стоимость доставки уменьшилась!</div>';
         }
     }
 
@@ -429,11 +364,9 @@ Contents
         }
         $min_small_delivery = plnt_delivery_option('min_small_delivery');
         $min_medium_delivery = plnt_delivery_option('min_medium_delivery');
-        // $isUrgentCourierTariff = true;
-        $isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff') == '1';
-        $isHolidayCourierTariff = plnt_delivery_option('is_holiday_courier_tariff') == '1';
-        $isSmallHolidayCart = WC()->cart->subtotal < 5000;
-        $isSmallHolidayTariffOn = $isHolidayCourierTariff && $isSmallHolidayCart;
+        $delivery_conditions = plnt_delivery_current();
+        $isUrgentCourierTariff = $delivery_conditions['urgent'] && $delivery_conditions['courier'];
+        $isNonUrgentCourierTariff = !$delivery_conditions['urgent'] && $delivery_conditions['courier'];
         $shipping_costs = plnt_get_shiping_costs();
         global $delivery_inMKAD;
         global $delivery_outMKAD;
@@ -444,8 +377,7 @@ Contents
 
         $chosen_methods = WC()->session->get( 'chosen_shipping_methods' );
 
-        date_default_timezone_set('Europe/Moscow');
-        $hour = date("H");
+        $hour = (int) plnt_delivery_now()->format('G');
 
         echo '<div class="checkout__comment">';
 
@@ -455,10 +387,10 @@ Contents
 
             //Срочная доставка "День в день"
 
-            if ( WC()->session->get('isUrgent' ) === '1') {
+            if ( $delivery_conditions['urgent']) {
               if ($isUrgentCourierTariff) {
                 echo "<div class='checkout__text checkout__text_urgent'> 
-                Срочная доставка в день заказа осуществляется по тарифам курьерской службы. 
+                Срочная доставка осуществляется по тарифам курьерской службы. 
                 \nНаш менеджер свяжется с Вами для расчета стоимости доставки.
                 </div>";
               }
@@ -477,12 +409,12 @@ Contents
             }
         
             //Доставка не срочная
-            if ( WC()->session->get('isUrgent' ) === '0' ) {
-              if($isSmallHolidayTariffOn) {
+            if ( !$delivery_conditions['urgent'] ) {
+              if($isNonUrgentCourierTariff) {
                   echo '<div class="checkout__text checkout__text_holiday">
-                  В связи с высокой загрузкой курьеров в праздничные дни заказы стоимостью до 5000 руб доставляются по тарифу курьерской службы. 
+                  В выбранную дату доставка осуществляется по тарифу курьерской службы. 
                   Мы свяжемся с Вами после оформления заказа и произведем расчет стоимости доставки. 
-                  Также, вы можете самостоятельно бесплатно забрать заказ в нашем магазине, оформив самовывоз.</div>';
+                  Также можно выбрать самовывоз, если он доступен.</div>';
               }
               //при оформлении до 20:00
               if ($hour < 20) {
@@ -497,40 +429,18 @@ Contents
               }
             }
             
-            if ((WC()->session->get('isUrgent' ) === '1' && $isUrgentCourierTariff) || (WC()->session->get('isUrgent' ) === '0' && $isSmallHolidayTariffOn)) {
-
-            }
-              else {
-              //Доставка заказов до 1500 рублей
-              if (WC()->cart->subtotal < $min_small_delivery) {
-                  if(!array_key_exists($delivery_courier,$shipping_costs)) {
-                      echo '<div class="checkout__text checkout__text_small-order">
-                      При заказе на сумму менее '.$min_small_delivery.' рублей стоимость доставки увеличена. 
-                      <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки.</a></div>';
-                  } else if ($delivery_courier == $chosen_methods[0] ) {
-                      echo '<div class="checkout__text checkout__text_small-order-holiday">
-                      В связи с высокой загрузкой курьеров в предпраздничные дни заказы стоимостью до '.$min_small_delivery,' рублей доставляются в любой день по тарифу курьерской службы. 
-                      Мы свяжемся с Вами после оформления заказа и произведем расчет стоимости доставки. 
-                      Также, вы можете самостоятельно бесплатно забрать заказ в нашем магазине, оформив самовывоз.
-                      <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a>
-                      </div>';
-                  }  
-              }
-              //Доставка заказов до 2500 рублей
-              else if (WC()->cart->subtotal < $min_medium_delivery){
-                  if(!array_key_exists($delivery_courier,$shipping_costs)) {
-                      echo '<div class="checkout__text checkout__text_small-order">
-                      При заказе на сумму менее '.$min_medium_delivery.' рублей стоимость доставки увеличена. 
-                      <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки.</a></div>';
-                  } else if ($delivery_courier == $chosen_methods[0] ) {
-                      echo '<div class="checkout__text checkout__text_small-order-holiday">
-                      В связи с высокой загрузкой курьеров в предпраздничные дни заказы стоимостью до '.$min_medium_delivery,' рублей доставляются в любой день по тарифу курьерской службы. 
-                      Мы свяжемся с Вами после оформления заказа и произведем расчет стоимости доставки. 
-                      Также, вы можете самостоятельно бесплатно забрать заказ в нашем магазине, оформив самовывоз.
-                      <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a>
-                      </div>';
-                  }  
-              }
+            // Надбавки за сумму заказа не применяются при крупногабаритной доставке и тарифе КС.
+            if (!$delivery_conditions['courier'] && !check_if_large_delivery()) {
+                $subtotal = (float) WC()->cart->subtotal;
+                $threshold = 0;
+                if ($subtotal < (float) $min_small_delivery && (float) plnt_delivery_option('small_markup_delivery') > 0) {
+                    $threshold = (float) $min_small_delivery;
+                } elseif ($subtotal >= (float) $min_small_delivery && $subtotal < (float) $min_medium_delivery && (float) plnt_delivery_option('medium_markup_delivery') > 0) {
+                    $threshold = (float) $min_medium_delivery;
+                }
+                if ($threshold > 0) {
+                    echo '<div class="checkout__text checkout__text_small-order">При заказе на сумму менее ' . esc_html($threshold) . ' рублей стоимость доставки увеличена. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки.</a></div>';
+                }
             }
         }
 

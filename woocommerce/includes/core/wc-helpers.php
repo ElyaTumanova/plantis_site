@@ -436,7 +436,7 @@ function get_delivery_markup() {
   $urgent_markup_delivery = plnt_delivery_option('urgent_markup_delivery');
   $urgent_markup_delivery_large = plnt_delivery_option('urgent_markup_delivery_large');
 
-  $expensive_day_markup_delivery = plnt_delivery_option('expensive_day_markup_delivery');
+
 
 
   // проверяем крупногабаритную доставку
@@ -463,16 +463,110 @@ function get_delivery_markup() {
     $delivery_murkup['urg'] =  $urgent_markup_delivery;
   }
 
-  $delivery_murkup['exp'] = $expensive_day_markup_delivery;
+
 
 
   // обнуляем СРОЧНУЮ надбавку для предзаказа
-  if (plnt_is_backorder() || plnt_is_treez_backorder()) {
+  if (plnt_delivery_has_backorder()) {
     $delivery_murkup['urg'] =  0;
     $delivery_murkup['exp'] =  0;
   }
 
   return $delivery_murkup;
+}
+
+/** Стоимость доставки с учётом условий выбранной даты. */
+function plnt_delivery_rate_cost($base, $zone_markup, $urgent_markup, $conditions, $interval = '', $zone = 'InMkad') {
+    if (!empty($conditions['courier'])) return 0.0;
+    $base = $conditions['cost' . $zone] ?? $base;
+    if (check_if_large_delivery()) {
+        $zone_markup = $conditions['largeMarkup' . $zone] ?? $zone_markup;
+    }
+    if (!empty($conditions['urgent'])) {
+        $urgent_cost = $conditions['urgentCost' . $zone] ?? null;
+        if ($urgent_cost !== null) {
+            $base = $urgent_cost;
+            $extra = 0;
+        } else {
+            $extra = (float) $urgent_markup;
+        }
+    } else {
+        $extra = in_array($interval, $conditions['intervals'], true)
+            ? (float) ($conditions['intervalMarkups'][$interval] ?? 0) : 0;
+    }
+    return max(0, (float) $base + (float) $zone_markup + $extra);
+}
+
+// Только платные фиксированные способы: бесплатные и согласуемые тарифы не переопределяем.
+function plnt_delivery_base_cost_methods() {
+    static $methods = null;
+    if ($methods !== null) return $methods;
+    global $local_pickup, $delivery_free, $delivery_courier, $delivery_long_dist;
+    $methods = array();
+    $zones = WC_Shipping_Zones::get_zones();
+    $zone_ids = array_merge(array_keys($zones), array(0));
+    foreach ($zone_ids as $id) {
+        $zone = new WC_Shipping_Zone($id);
+        foreach ($zone->get_shipping_methods(true, 'values') as $method) {
+            $key = $method->id . ':' . $method->get_instance_id();
+            if ($method->id !== 'flat_rate' || in_array($key, array($local_pickup, $delivery_free, $delivery_courier, $delivery_long_dist), true)) continue;
+            $methods[$key] = $method->get_title() . ' — ' . $zone->get_zone_name() . ' (' . $key . ')';
+        }
+    }
+    return $methods;
+}
+
+add_filter('acf/load_field/key=field_shipping_cost_method', function($field) {
+    if (class_exists('WC_Shipping_Zones')) $field['choices'] = plnt_delivery_base_cost_methods();
+    return $field;
+});
+
+add_filter('acf/validate_value/key=field_shipping_costs', function($valid, $value, $field, $input) {
+    if ($valid !== true || !is_array($value)) return $valid;
+    $seen = array();
+    foreach ($value as $row) {
+        if (!is_array($row)) continue;
+        $method = $row['field_shipping_cost_method'] ?? '';
+        if (!$method) continue;
+        if (isset($seen[$method])) return 'Укажите стоимость каждого способа доставки только один раз.';
+        $seen[$method] = true;
+    }
+    return $valid;
+}, 10, 4);
+
+function plnt_delivery_base_cost_overrides() {
+    static $overrides = null;
+    if ($overrides !== null) return $overrides;
+    $overrides = array();
+    $methods = plnt_delivery_base_cost_methods();
+    foreach ((array) plnt_delivery_option('shipping_costs', array()) as $row) {
+        if (!is_array($row)) continue;
+        $method = $row['method'] ?? '';
+        $cost = $row['cost'] ?? null;
+        if (isset($methods[$method]) && is_numeric($cost) && (float)$cost >= 0) $overrides[$method] = (float)$cost;
+    }
+    return $overrides;
+}
+
+function plnt_delivery_base_cost_override($method) {
+    return plnt_delivery_base_cost_overrides()[$method] ?? null;
+}
+
+function plnt_delivery_set_rate_cost($rate, $cost) {
+    $cost = max(0, (float)$cost);
+    // Сохраняем налоговую логику тарифа, пересчитывая налоги при изменении цены.
+    $old_cost = (float)$rate->get_cost();
+    $taxes = $rate->get_taxes();
+    if ($cost === 0.0) {
+        $rate->set_taxes(array());
+    } elseif ($old_cost > 0 && $taxes) {
+        $rate->set_taxes(array_map(static function($tax) use ($old_cost, $cost) {
+            return (float)$tax * $cost / $old_cost;
+        }, $taxes));
+    } elseif (wc_tax_enabled() && method_exists($rate, 'get_tax_status') && $rate->get_tax_status() === 'taxable') {
+        $rate->set_taxes(WC_Tax::calc_shipping_tax($cost, WC_Tax::get_shipping_tax_rates()));
+    }
+    $rate->set_cost($cost);
 }
 
 function check_if_large_delivery() {
@@ -497,6 +591,7 @@ function plnt_get_shiping_costs() {
 
   $shipping_costs = [];
   $shipping_zones = WC_Shipping_Zones::get_zones();
+  $shipping_zones[0] = array();
 
   if ( $shipping_zones ) {
     foreach ( $shipping_zones as $shipping_zone_id => $shipping_zone ) {
@@ -506,7 +601,7 @@ function plnt_get_shiping_costs() {
       if ( $shipping_methods ) {
         foreach ( $shipping_methods as $shipping_method_id => $shipping_method ) {
           $shipping_id = $shipping_method->id . ':' . $shipping_method_id;
-          $shipping_costs[ $shipping_id ] = 'free_shipping' === $shipping_method->id ? 0 : $shipping_method->cost;
+          $shipping_costs[ $shipping_id ] = plnt_delivery_base_cost_override($shipping_id) ?? ('free_shipping' === $shipping_method->id ? 0 : ($shipping_method->cost ?? 0));
         }
       }
     }
