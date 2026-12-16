@@ -345,7 +345,7 @@ jQuery(document.body).on('updated_checkout', updatePaymentNotice);
 if (checkoutForm) {
   const checkoutFragments = [
     '#payment',
-    '.checkout-summary'
+    '.cart_totals__wrap'
   ];
 
   const fragmentHeights = new Map();
