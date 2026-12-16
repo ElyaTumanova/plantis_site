@@ -82,7 +82,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     <div class="header__mob-logo logo">
       <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="logo__link">
         <img 
-        src="<?php echo $logo ?>" 
+        src="https://plantis-shop.ru/wp-content/uploads/2025/07/Logo.svg" 
         class="logo__img" 
         alt="Plantis" 
         width="130" 
