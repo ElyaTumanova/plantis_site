@@ -819,6 +819,7 @@
   font-size: 12px;
   opacity: 75%;
   text-align: center;
+  white-space: nowrap;
 }
 
 #delivery_dates_field .woocommerce-input-wrapper input[type=radio]:checked + label span {
