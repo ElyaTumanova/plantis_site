@@ -2,8 +2,6 @@
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly
 }
-$close_icon = carbon_get_theme_option('close_icon');
-$logo = carbon_get_theme_option('logo');
 ?>
 
 <header id="header" class="header">
@@ -32,7 +30,7 @@ $logo = carbon_get_theme_option('logo');
           <div class="header__main-logo logo">
             <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="logo__link">
               <img 
-              src="<?php echo $logo ?>" 
+              src="https://plantis-shop.ru/wp-content/uploads/2025/07/Logo.svg" 
               class="logo__img" 
               alt="Plantis" 
               width="150" 
