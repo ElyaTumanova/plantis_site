@@ -358,142 +358,102 @@ Contents
 
     add_action( 'woocommerce_checkout_order_review', 'delivery_info', 14 );
    
-    function delivery_info(){
-        if (! is_not_gift_card_checkout()) {
-          return;
-        }
-        $min_small_delivery = plnt_delivery_option('min_small_delivery');
-        $min_medium_delivery = plnt_delivery_option('min_medium_delivery');
-        $delivery_conditions = plnt_delivery_current();
-        $isUrgentCourierTariff = $delivery_conditions['urgent'] && $delivery_conditions['courier'];
-        $isNonUrgentCourierTariff = !$delivery_conditions['urgent'] && $delivery_conditions['courier'];
-        $shipping_costs = plnt_get_shiping_costs();
-        global $delivery_inMKAD;
-        global $delivery_outMKAD;
-        global $delivery_courier;
-        global $delivery_long_dist;
-        global $local_pickup;
-        global $delivery_pochta;
-
-        $chosen_methods = WC()->session->get( 'chosen_shipping_methods' );
-
-        $hour = (int) plnt_delivery_now()->format('G');
-
-        echo '<div class="checkout__comment">';
-
-        //обычная доставка за и в пределах МКАД
-
-        if ($delivery_inMKAD == $chosen_methods[0] || $delivery_outMKAD == $chosen_methods[0]) {
-
-            //Срочная доставка "День в день"
-
-            if ( $delivery_conditions['urgent']) {
-              if ($isUrgentCourierTariff) {
-                echo "<div class='checkout__text checkout__text_urgent'> 
-                Срочная доставка осуществляется по тарифам курьерской службы. 
-                \nНаш менеджер свяжется с Вами для расчета стоимости доставки.
-                </div>";
-              }
-              if($hour < 18) {
-                  echo '<div class="checkout__text checkout__text_urgent">
-                    Срочную доставку можно оформить до 18:00. 
-                    После оформления заказа мы свяжемся с вами для его подтверждения. 
-                    <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a></div>';
-              }
-            //при оформлении после 20:00-00:00 текущего дня
-              if($hour >= 20) {
-                  echo '<div class="checkout__text checkout__text_normal-late">
-                      При оформлении после 20:00 доставки на следующий день стоимость рассчитывается по тарифу срочной доставки. 
-                      После оформления заказа мы свяжемся с вами в рабочее время для его подтверждения.</div>';
-              }
-            }
-        
-            //Доставка не срочная
-            if ( !$delivery_conditions['urgent'] ) {
-              if($isNonUrgentCourierTariff) {
-                  echo '<div class="checkout__text checkout__text_holiday">
-                  В выбранную дату доставка осуществляется по тарифу курьерской службы. 
-                  Мы свяжемся с Вами после оформления заказа и произведем расчет стоимости доставки. 
-                  Также можно выбрать самовывоз, если он доступен.</div>';
-              }
-              //при оформлении до 20:00
-              if ($hour < 20) {
-                  echo '<div class="checkout__text checkout__text_normal">
-                      После оформления заказа мы свяжемся с вами в рабочее время с 10:00 до 20:00 для его подтверждения. 
-                      <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a></div>';
-              //при оформлении после 20:00-00:00 текущего дня
-              } else {
-                  echo '<div class="checkout__text checkout__text_normal-late">
-                      При оформлении после 20:00 доставки на следующий день стоимость рассчитывается по тарифу срочной доставки. 
-                      После оформления заказа мы свяжемся с вами в рабочее время для его подтверждения.</div>';
-              }
-            }
-            
-            // Надбавки за сумму заказа не применяются при крупногабаритной доставке и тарифе КС.
-            if (!$delivery_conditions['courier'] && !check_if_large_delivery()) {
-                $subtotal = (float) WC()->cart->subtotal;
-                $threshold = 0;
-                if ($subtotal < (float) $min_small_delivery && (float) plnt_delivery_option('small_markup_delivery') > 0) {
-                    $threshold = (float) $min_small_delivery;
-                } elseif ($subtotal >= (float) $min_small_delivery && $subtotal < (float) $min_medium_delivery && (float) plnt_delivery_option('medium_markup_delivery') > 0) {
-                    $threshold = (float) $min_medium_delivery;
-                }
-                if ($threshold > 0) {
-                    echo '<div class="checkout__text checkout__text_small-order">При заказе на сумму менее ' . esc_html($threshold) . ' рублей стоимость доставки увеличена. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки.</a></div>';
-                }
-            }
-        }
-
-        //Доставка заказов свыше 5км от МКАД
-        if ( $delivery_long_dist == $chosen_methods[0]) {
-            echo '<div class="checkout__text checkout__text_long-dist">
-                Доставка на расстояние свыше 5км от МКАД осуществляется по тарифам курьерской службы. 
-                Мы свяжемся с Вами после оформления заказа в рабочее время с 10:00 до 20:00 и рассчитаем стоимость доставки.
-                <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a>
-                </div>';
-        }
-
-        //Доставка Почтой России
-        if ( $delivery_pochta == $chosen_methods[0]) {
-            $shipping_costs = plnt_get_shiping_costs();
-            $delivery_pochta_cost = $shipping_costs[$delivery_pochta];
-            echo '<div class="checkout__text checkout__text_long-dist">
-                Стоимость упаковки и доставки до отделения почты — '.$delivery_pochta_cost,' рублей за каждое растение. 
-                Получатель также оплачивает услугу пересылки. 
-                Рассчитать стоимость и срок доставки вы можете на <a href="https://www.pochta.ru/shipment?type=PARCEL">сайте</a> "Почты России".
-                Оплатить заказ можно будет после его оформления.
-                Мы свяжемся с Вами после оформления заказа в рабочее время с 10:00 до 20:00.
-                <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a>
-                </div>';
-        }
-
-        //Самовывоз
-        if ( $local_pickup == $chosen_methods[0]) {
-            echo '<div class="checkout__text checkout__text_local-pickup">
-                После оформления заказа мы свяжемся с вами в рабочее время с 10:00 до 20:00 для его подтверждения.
-                <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a>
-                </div>';
-        }
-
-        if ($delivery_courier == $chosen_methods[0]) {
-            echo '<div class="checkout__text checkout__text_holiday">
-                В связи с высокой загрузкой курьеров в праздничные дни заказы доставляются по тарифу курьерской службы. 
-                Мы свяжемся с Вами после оформления заказа и произведем расчет стоимости доставки. 
-                Также, вы можете самостоятельно бесплатно забрать заказ в нашем магазине, оформив самовывоз.
-                </div>';
-        }
-
-
-        echo '</div>';
-
+    // Тексты комментариев передаются один раз при загрузке оформления заказа.
+    function plnt_delivery_comment_templates() {
+        return array(
+            'urgent-courier' => '<div class="checkout__text checkout__text_urgent" data-comment-key="urgent-courier">Срочная доставка осуществляется по тарифам курьерской службы. Наш менеджер свяжется с Вами для расчета стоимости доставки.</div>',
+            'urgent' => '<div class="checkout__text checkout__text_urgent" data-comment-key="urgent">Срочную доставку можно оформить до 18:00. После оформления заказа мы свяжемся с вами для его подтверждения. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a></div>',
+            'late' => '<div class="checkout__text checkout__text_normal-late" data-comment-key="late">При оформлении после 20:00 доставки на следующий день стоимость рассчитывается по тарифу срочной доставки. После оформления заказа мы свяжемся с вами в рабочее время для его подтверждения.</div>',
+            'date-courier' => '<div class="checkout__text checkout__text_holiday" data-comment-key="date-courier">В выбранную дату доставка осуществляется по тарифу курьерской службы. Мы свяжемся с Вами после оформления заказа и произведем расчет стоимости доставки. Также можно выбрать самовывоз, если он доступен.</div>',
+            'normal' => '<div class="checkout__text checkout__text_normal" data-comment-key="normal">После оформления заказа мы свяжемся с вами в рабочее время с 10:00 до 20:00 для его подтверждения. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a></div>',
+            'small-order' => '<div class="checkout__text checkout__text_small-order" data-comment-key="small-order">При заказе на сумму менее <span style="font: inherit" data-comment-value="threshold"></span> рублей стоимость доставки увеличена. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки.</a></div>',
+            'long-distance' => '<div class="checkout__text checkout__text_long-dist" data-comment-key="long-distance">Доставка на расстояние свыше 5км от МКАД осуществляется по тарифам курьерской службы. Мы свяжемся с Вами после оформления заказа в рабочее время с 10:00 до 20:00 и рассчитаем стоимость доставки. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a></div>',
+            'post' => '<div class="checkout__text checkout__text_long-dist" data-comment-key="post">Стоимость упаковки и доставки до отделения почты — <span style="font: inherit" data-comment-value="postalCost"></span> рублей за каждое растение. Получатель также оплачивает услугу пересылки. Рассчитать стоимость и срок доставки вы можете на <a href="https://www.pochta.ru/shipment?type=PARCEL">сайте</a> "Почты России". Оплатить заказ можно будет после его оформления. Мы свяжемся с Вами после оформления заказа в рабочее время с 10:00 до 20:00. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a></div>',
+            'pickup' => '<div class="checkout__text checkout__text_local-pickup" data-comment-key="pickup">После оформления заказа мы свяжемся с вами в рабочее время с 10:00 до 20:00 для его подтверждения. <a href="https://plantis-shop.ru/delivery/">Подробнее об условиях доставки и самовывоза.</a></div>',
+            'courier' => '<div class="checkout__text checkout__text_holiday" data-comment-key="courier">В связи с высокой загрузкой курьеров в праздничные дни заказы доставляются по тарифу курьерской службы. Мы свяжемся с Вами после оформления заказа и произведем расчет стоимости доставки. Также, вы можете самостоятельно бесплатно забрать заказ в нашем магазине, оформив самовывоз.</div>',
+        );
     }
 
-    // добавляем фрагмент, чтобы апдейтить комментарий к доставке
-    add_action( 'woocommerce_update_order_review_fragments', 'update_order_review_notifications_fragments', 20, 1 );
-    function update_order_review_notifications_fragments( $fragments ) {
-        ob_start();
-        delivery_info();
-        $fragments[ 'div.checkout__comment'] = ob_get_clean();
+    function plnt_delivery_comment_state($initial = false) {
+        global $delivery_inMKAD, $delivery_outMKAD, $delivery_long_dist, $delivery_pochta, $local_pickup, $delivery_courier;
+
+        $state = array(
+            'enabled' => WC()->cart && is_not_gift_card_checkout(),
+            'hour' => (int) plnt_delivery_now()->format('G'),
+            'threshold' => 0,
+            'keys' => array(),
+        );
+        if (!$state['enabled']) return $state;
+
+        $method = plnt_delivery_method();
+        $subtotal = (float) WC()->cart->subtotal;
+        $min_small = (float) plnt_delivery_option('min_small_delivery');
+        $min_medium = (float) plnt_delivery_option('min_medium_delivery');
+
+        // Порог нужен и при выборе другой даты до ответа сервера.
+        if (!check_if_large_delivery()) {
+            if ($subtotal < $min_small && (float) plnt_delivery_option('small_markup_delivery') > 0) {
+                $state['threshold'] = $min_small;
+            } elseif ($subtotal >= $min_small && $subtotal < $min_medium && (float) plnt_delivery_option('medium_markup_delivery') > 0) {
+                $state['threshold'] = $min_medium;
+            }
+        }
+
+        // Стоимость почтовой доставки не нужна при каждом пересчёте.
+        if ($initial || $method === $delivery_pochta) {
+            $costs = plnt_get_shiping_costs();
+            $state['postalCost'] = (string) ($costs[$delivery_pochta] ?? '');
+        }
+
+        $keys = array();
+        if ($method && in_array($method, array($delivery_inMKAD, $delivery_outMKAD), true)) {
+            $conditions = plnt_delivery_current();
+            if ($conditions['urgent']) {
+                if ($conditions['courier']) $keys[] = 'urgent-courier';
+                if ($state['hour'] < 18) $keys[] = 'urgent';
+                if ($state['hour'] >= 20) $keys[] = 'late';
+            } else {
+                if ($conditions['courier']) $keys[] = 'date-courier';
+                $keys[] = $state['hour'] < 20 ? 'normal' : 'late';
+            }
+            if (!$conditions['courier'] && $state['threshold'] > 0) $keys[] = 'small-order';
+        } elseif ($method && $method === $delivery_long_dist) {
+            $keys[] = 'long-distance';
+        } elseif ($method && $method === $delivery_pochta) {
+            $keys[] = 'post';
+        } elseif ($method && $method === $local_pickup) {
+            $keys[] = 'pickup';
+        } elseif ($method && $method === $delivery_courier) {
+            $keys[] = 'courier';
+        }
+        $state['keys'] = $keys;
+        return $state;
+    }
+
+    function plnt_delivery_comment_state_markup($state) {
+        return '<template id="plnt-delivery-comment-state" data-state="' . esc_attr(wp_json_encode($state)) . '"></template>';
+    }
+
+    function delivery_info() {
+        $state = plnt_delivery_comment_state(true);
+        $templates = plnt_delivery_comment_templates();
+
+        echo '<div class="checkout__comment"' . (empty($state['keys']) ? ' hidden style="display: none"' : '') . '>';
+        foreach ($state['keys'] as $key) {
+            echo strtr($templates[$key], array(
+                'data-comment-value="threshold"></span>' => 'data-comment-value="threshold">' . esc_html($state['threshold']) . '</span>',
+                'data-comment-value="postalCost"></span>' => 'data-comment-value="postalCost">' . esc_html($state['postalCost'] ?? '') . '</span>',
+            ));
+        }
+        echo '</div>';
+        echo '<template id="plnt-delivery-comment-templates">' . implode('', $templates) . '</template>';
+        echo plnt_delivery_comment_state_markup($state);
+    }
+
+    // AJAX обновляет только состояние, а не видимый блок комментария.
+    add_action('woocommerce_update_order_review_fragments', 'update_order_review_notifications_fragments', 20, 1);
+    function update_order_review_notifications_fragments($fragments) {
+        $fragments['#plnt-delivery-comment-state'] = plnt_delivery_comment_state_markup(plnt_delivery_comment_state());
         return $fragments;
     }
 

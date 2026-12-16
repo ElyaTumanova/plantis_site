@@ -1203,6 +1203,14 @@ label.list-view {
    font-size: 20px;
 }
 
+.checkout__comment[hidden] {
+  display: none !important;
+}
+
+.checkout__comment .checkout__text [data-comment-value] {
+  font: inherit;
+}
+
 /*gift card*/
 
 .checkout__gift {

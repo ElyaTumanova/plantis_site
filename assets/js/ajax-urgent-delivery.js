@@ -187,6 +187,83 @@ function hideCheckoutFields() {
   }
 }
 
+let deliveryCommentState = null;
+let deliveryCommentAnimation = null;
+
+function refreshDeliveryCommentState() {
+  const node = document.querySelector('#plnt-delivery-comment-state');
+  if (!node) return;
+  try {
+    deliveryCommentState = { ...deliveryCommentState, ...JSON.parse(node.dataset.state) };
+  } catch (error) {
+    // При отсутствии корректного состояния оставляем текущий комментарий.
+  }
+}
+
+function getDeliveryCommentKeys() {
+  if (!deliveryCommentState?.enabled || !checkedShippingMethod) return [];
+  const { hour, threshold } = deliveryCommentState;
+  const conditions = getDeliveryConditions(checkedDate);
+  const keys = [];
+  if (isMkadMethod(checkedShippingMethod)) {
+    if (conditions.urgent) {
+      if (conditions.courier) keys.push('urgent-courier');
+      if (hour < 18) keys.push('urgent');
+      if (hour >= 20) keys.push('late');
+    } else {
+      if (conditions.courier) keys.push('date-courier');
+      keys.push(hour < 20 ? 'normal' : 'late');
+    }
+    if (!conditions.courier && threshold > 0) keys.push('small-order');
+  } else if (checkedShippingMethod === DELIVERY.deliveryLongId) {
+    keys.push('long-distance');
+  } else if (checkedShippingMethod === DELIVERY.deliveryPochtaId) {
+    keys.push('post');
+  } else if (checkedShippingMethod === DELIVERY.localPickupId) {
+    keys.push('pickup');
+  } else if (checkedShippingMethod === DELIVERY.deliveryCourierId) {
+    keys.push('courier');
+  }
+  return keys;
+}
+
+function updateDeliveryComment(fromServer = false) {
+  const block = document.querySelector('.checkout__comment');
+  const templates = document.querySelector('#plnt-delivery-comment-templates');
+  if (!block || !templates || !deliveryCommentState) return;
+
+  const keys = fromServer ? deliveryCommentState.keys : getDeliveryCommentKeys();
+  const nodes = keys.map(key => {
+    const source = templates.content.querySelector(`[data-comment-key="${key}"]`);
+    if (!source) return null;
+    const node = source.cloneNode(true);
+    node.querySelectorAll('[data-comment-value]').forEach(value => {
+      value.textContent = deliveryCommentState[value.dataset.commentValue] ?? '';
+    });
+    return node;
+  }).filter(Boolean);
+
+  // Не меняем DOM, если текст уже актуален (в том числе после AJAX).
+  if (block.hidden === !nodes.length && block.children.length === nodes.length && nodes.every((node, i) => node.isEqualNode(block.children[i]))) return;
+
+  const oldHeight = block.hidden ? 0 : block.getBoundingClientRect().height;
+  deliveryCommentAnimation?.cancel();
+  deliveryCommentAnimation = null;
+  block.replaceChildren(...nodes);
+  block.hidden = !nodes.length;
+  block.style.display = nodes.length ? '' : 'none';
+  if (!nodes.length || !block.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const newHeight = block.getBoundingClientRect().height;
+  if (oldHeight !== newHeight) {
+    deliveryCommentAnimation = block.animate([
+      { height: `${oldHeight}px`, overflow: 'hidden', boxSizing: 'border-box' },
+      { height: `${newHeight}px`, overflow: 'hidden', boxSizing: 'border-box' }
+    ], { duration: 180, easing: 'ease-out' });
+  }
+  nodes.forEach(node => node.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' }));
+}
+
 function deliverySignature() {
   return JSON.stringify([checkedShippingMethod, checkedDate, checkedInterval]);
 }
@@ -217,11 +294,17 @@ function getOrderParametrs(event, restore = false) {
   hideCheckoutFields();
   renderDeliveryDates(checkedShippingMethod);
   renderDeliveryIntervals(checkedShippingMethod);
+  if (restore || !deliveryCommentState) refreshDeliveryCommentState();
   if (!event || event.target?.matches?.('input.shipping_method, input[name="delivery_dates"], input[name="additional_delivery_interval"]')) {
+    updateDeliveryComment();
     requestDeliveryUpdate();
   } else if (restore && deliverySignature() !== lastRequested) {
     // Если выбранная дата или интервал исчезли после обновления, отправляем новую комбинацию один раз.
+    updateDeliveryComment();
     requestDeliveryUpdate();
+  } else if (restore) {
+    // Сервер подтверждает фактические условия доставки после пересчёта.
+    updateDeliveryComment(true);
   }
 }
 
