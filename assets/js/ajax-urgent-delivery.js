@@ -339,3 +339,71 @@ document.addEventListener('change', function(event) {
   if (event.target.matches('input[name="payment_method"]')) updatePaymentNotice();
 });
 jQuery(document.body).on('updated_checkout', updatePaymentNotice);
+
+
+// Плавное изменение высоты AJAX-фрагментов чекаута.
+if (checkoutForm) {
+  const checkoutFragments = [
+    '#payment',
+    '.checkout-summary'
+  ];
+
+  const fragmentHeights = new Map();
+  const fragmentAnimations = new Map();
+
+  jQuery(document).on('ajaxSend', function(event, xhr, settings) {
+    if (!settings.url?.includes('wc-ajax=update_order_review')) return;
+
+    fragmentHeights.clear();
+
+    checkoutFragments.forEach(selector => {
+      const element = document.querySelector(selector);
+      if (!element) return;
+
+      fragmentHeights.set(
+        selector,
+        element.getBoundingClientRect().height
+      );
+
+      fragmentAnimations.get(selector)?.cancel();
+    });
+  });
+
+  jQuery(document.body).on('updated_checkout', function() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      fragmentHeights.clear();
+      return;
+    }
+
+    checkoutFragments.forEach(selector => {
+      const element = document.querySelector(selector);
+      const oldHeight = fragmentHeights.get(selector);
+
+      if (!element || !element.animate || oldHeight === undefined) return;
+
+      const newHeight = element.getBoundingClientRect().height;
+
+      if (Math.abs(oldHeight - newHeight) < 1) return;
+
+      const animation = element.animate([
+        {
+          height: `${oldHeight}px`,
+          overflow: 'hidden',
+          boxSizing: 'border-box'
+        },
+        {
+          height: `${newHeight}px`,
+          overflow: 'hidden',
+          boxSizing: 'border-box'
+        }
+      ], {
+        duration: 200,
+        easing: 'ease-out'
+      });
+
+      fragmentAnimations.set(selector, animation);
+    });
+
+    fragmentHeights.clear();
+  });
+}
