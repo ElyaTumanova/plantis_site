@@ -436,7 +436,8 @@ function plnt_schema_get_organization_data() {
   $shipping_id      = trailingslashit(home_url('/delivery/')) . '#standard-moscow';
   $return_policy_id = trailingslashit(home_url('/refund_returns/')) . '#policy';
 
-	$logo_url = content_url('/uploads/2025/07/Logo.svg');
+	$logo_id = get_field( 'logo', 'option' );
+	$logo_url = wp_get_attachment_image_url( $logo_id, 'full' );
 
 	$description = 'Магазин комнатных растений, горшков, кашпо и товаров для ухода с доставкой по Москве и Московской области и офлайн-магазином в Москве.';
 
