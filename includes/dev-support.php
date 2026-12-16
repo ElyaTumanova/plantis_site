@@ -1423,3 +1423,23 @@ add_action('admin_init', function () {
         'response' => 200,
     ]);
 });
+
+
+add_action('init', function () {
+    if (($_GET['wc-ajax'] ?? '') !== 'update_order_review') return;
+
+    $GLOBALS['plnt_order_review_start'] = microtime(true);
+}, 0);
+
+add_action('shutdown', function () {
+    if (empty($GLOBALS['plnt_order_review_start'])) return;
+
+    global $wpdb;
+
+    error_log(sprintf(
+        '[update_order_review] %.3f sec | SQL: %d | Memory: %.1f MB',
+        microtime(true) - $GLOBALS['plnt_order_review_start'],
+        $wpdb->num_queries,
+        memory_get_peak_usage(true) / 1048576
+    ));
+}, PHP_INT_MAX);
