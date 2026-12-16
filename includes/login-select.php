@@ -106,3 +106,66 @@ add_action('login_enqueue_scripts', function () {
     </style>
     <?php
 });
+
+
+/** Разрешаем создание менеджера магазина без email */
+
+add_action( 'user_profile_update_errors', function( $errors, $update, $user ) {
+
+    if ( ! current_user_can( 'create_users' ) ) {
+        return;
+    }
+
+    $role = $user->role ?? '';
+
+    if ( $role !== 'shop_manager' ) {
+        return;
+    }
+
+    if ( empty( $user->user_email ) ) {
+        $errors->remove( 'empty_email' );
+    }
+
+}, 10, 3 );
+
+
+/** Убираем обязательность email в интерфейсе создания пользователя */
+
+add_action( 'admin_footer-user-new.php', function() {
+    ?>
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+
+        const role = document.getElementById('role');
+        const email = document.getElementById('email');
+
+        if (!role || !email) return;
+
+        const row = email.closest('tr');
+        const required = row?.querySelector('label span');
+
+        function updateEmailRequirement() {
+
+            const optional = role.value === 'shop_manager';
+
+            email.required = !optional;
+
+            email.setAttribute(
+                'aria-required',
+                optional ? 'false' : 'true'
+            );
+
+            row?.classList.toggle('form-required', !optional);
+
+            if (required) {
+                required.hidden = optional;
+            }
+        }
+
+        role.addEventListener('change', updateEmailRequirement);
+
+        updateEmailRequirement();
+    });
+    </script>
+    <?php
+} );
