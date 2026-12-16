@@ -110,11 +110,7 @@ require get_template_directory() . '/includes/admin/product-express-create.php';
 /** Add Woocommerce files */
 if ( in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ) {
 	require get_template_directory() . '/woocommerce/includes/wc-bootstrap.php';
-	require get_template_directory() . '/woocommerce/includes/wc-helpers-functions.php';
 	require get_template_directory() . '/woocommerce/includes/wc-menu-functions.php';
-	require get_template_directory() . '/woocommerce/includes/wc-custom-fields.php';
-	require get_template_directory() . '/woocommerce/includes/wc-function.php';
-	require get_template_directory() . '/woocommerce/includes/wc-remove-functions.php';
 	require get_template_directory() . '/woocommerce/includes/wc-card-function.php';
 	require get_template_directory() . '/woocommerce/includes/wc-yith-wishlist-finctions.php';
 	require get_template_directory() . '/woocommerce/includes/wc-yith-giftcards-functions.php';

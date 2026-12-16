@@ -245,7 +245,7 @@ function get_catalog_submenu($cat_slug,$link_base,$levels=1, $cats_exclude=[], $
                             </ul>
                             <?php endif;?>
                         </li>
-                        <?
+                        <?php
                     endif;
                 }
             endif;
