@@ -1425,145 +1425,145 @@ add_action('admin_init', function () {
 });
 
 
-add_action('init', function () {
-    if (($_GET['wc-ajax'] ?? '') !== 'update_order_review') return;
+// add_action('init', function () {
+//     if (($_GET['wc-ajax'] ?? '') !== 'update_order_review') return;
 
-    $GLOBALS['plnt_order_review_start'] = microtime(true);
-}, 0);
+//     $GLOBALS['plnt_order_review_start'] = microtime(true);
+// }, 0);
 
-add_action('shutdown', function () {
-    if (empty($GLOBALS['plnt_order_review_start'])) return;
+// add_action('shutdown', function () {
+//     if (empty($GLOBALS['plnt_order_review_start'])) return;
 
-    global $wpdb;
+//     global $wpdb;
 
-    error_log(sprintf(
-        '[update_order_review] %.3f sec | SQL: %d | Memory: %.1f MB',
-        microtime(true) - $GLOBALS['plnt_order_review_start'],
-        $wpdb->num_queries,
-        memory_get_peak_usage(true) / 1048576
-    ));
-}, PHP_INT_MAX);
+//     error_log(sprintf(
+//         '[update_order_review] %.3f sec | SQL: %d | Memory: %.1f MB',
+//         microtime(true) - $GLOBALS['plnt_order_review_start'],
+//         $wpdb->num_queries,
+//         memory_get_peak_usage(true) / 1048576
+//     ));
+// }, PHP_INT_MAX);
 
 
-add_action('wp_loaded', function () {
-    if (($_GET['wc-ajax'] ?? '') !== 'update_order_review') return;
+// add_action('wp_loaded', function () {
+//     if (($_GET['wc-ajax'] ?? '') !== 'update_order_review') return;
 
-    global $wp_filter;
-    $GLOBALS['plnt_ajax_profile'] = array();
+//     global $wp_filter;
+//     $GLOBALS['plnt_ajax_profile'] = array();
 
-    $hooks = array(
-        'woocommerce_checkout_update_order_review',
-        'woocommerce_before_calculate_totals',
-        'woocommerce_after_calculate_totals',
-        'woocommerce_cart_calculate_fees',
-        'woocommerce_cart_shipping_packages',
-        'woocommerce_package_rates',
-        'woocommerce_available_payment_gateways',
-        'woocommerce_gateway_title',
-        'woocommerce_gateway_description',
-        'woocommerce_update_order_review_fragments',
-        'woocommerce_cart_item_product',
-        'woocommerce_checkout_cart_item_visible',
-        'woocommerce_cart_item_class',
-        'woocommerce_cart_item_name',
-        'woocommerce_cart_item_subtotal',
-        'woocommerce_cart_shipping_method_full_label',
-        'woocommerce_review_order_before_cart_contents',
-        'woocommerce_review_order_after_cart_contents',
-        'woocommerce_review_order_before_shipping',
-        'woocommerce_review_order_after_shipping',
-        'woocommerce_review_order_before_order_total',
-        'woocommerce_review_order_after_order_total',
-    );
+//     $hooks = array(
+//         'woocommerce_checkout_update_order_review',
+//         'woocommerce_before_calculate_totals',
+//         'woocommerce_after_calculate_totals',
+//         'woocommerce_cart_calculate_fees',
+//         'woocommerce_cart_shipping_packages',
+//         'woocommerce_package_rates',
+//         'woocommerce_available_payment_gateways',
+//         'woocommerce_gateway_title',
+//         'woocommerce_gateway_description',
+//         'woocommerce_update_order_review_fragments',
+//         'woocommerce_cart_item_product',
+//         'woocommerce_checkout_cart_item_visible',
+//         'woocommerce_cart_item_class',
+//         'woocommerce_cart_item_name',
+//         'woocommerce_cart_item_subtotal',
+//         'woocommerce_cart_shipping_method_full_label',
+//         'woocommerce_review_order_before_cart_contents',
+//         'woocommerce_review_order_after_cart_contents',
+//         'woocommerce_review_order_before_shipping',
+//         'woocommerce_review_order_after_shipping',
+//         'woocommerce_review_order_before_order_total',
+//         'woocommerce_review_order_after_order_total',
+//     );
 
-    foreach ($hooks as $hook) {
-        if (empty($wp_filter[$hook]) || !($wp_filter[$hook] instanceof WP_Hook)) continue;
+//     foreach ($hooks as $hook) {
+//         if (empty($wp_filter[$hook]) || !($wp_filter[$hook] instanceof WP_Hook)) continue;
 
-        foreach ($wp_filter[$hook]->callbacks as $priority => &$callbacks) {
-            foreach ($callbacks as &$entry) {
-                $original = $entry['function'];
-                $accepted = (int) $entry['accepted_args'];
+//         foreach ($wp_filter[$hook]->callbacks as $priority => &$callbacks) {
+//             foreach ($callbacks as &$entry) {
+//                 $original = $entry['function'];
+//                 $accepted = (int) $entry['accepted_args'];
 
-                if (is_string($original)) {
-                    $label = $original;
-                } elseif (is_array($original)) {
-                    $class = is_object($original[0]) ? get_class($original[0]) : $original[0];
-                    $label = $class . '::' . $original[1];
-                } elseif ($original instanceof Closure) {
-                    $reflection = new ReflectionFunction($original);
-                    $file = $reflection->getFileName() ?: 'internal';
-                    $label = 'Closure@' . basename($file) . ':' . $reflection->getStartLine();
-                } elseif (is_object($original)) {
-                    $label = get_class($original) . '::__invoke';
-                } else {
-                    $label = 'unknown_callback';
-                }
+//                 if (is_string($original)) {
+//                     $label = $original;
+//                 } elseif (is_array($original)) {
+//                     $class = is_object($original[0]) ? get_class($original[0]) : $original[0];
+//                     $label = $class . '::' . $original[1];
+//                 } elseif ($original instanceof Closure) {
+//                     $reflection = new ReflectionFunction($original);
+//                     $file = $reflection->getFileName() ?: 'internal';
+//                     $label = 'Closure@' . basename($file) . ':' . $reflection->getStartLine();
+//                 } elseif (is_object($original)) {
+//                     $label = get_class($original) . '::__invoke';
+//                 } else {
+//                     $label = 'unknown_callback';
+//                 }
 
-                $label .= ' [priority ' . $priority . ']';
+//                 $label .= ' [priority ' . $priority . ']';
 
-                $entry['function'] = static function (...$args) use ($original, $accepted, $hook, $label) {
-                    global $wpdb;
+//                 $entry['function'] = static function (...$args) use ($original, $accepted, $hook, $label) {
+//                     global $wpdb;
 
-                    $started = microtime(true);
-                    $queries_before = $wpdb->num_queries;
-                    $save_queries = defined('SAVEQUERIES') && SAVEQUERIES;
-                    $sql_index = $save_queries ? count($wpdb->queries) : 0;
+//                     $started = microtime(true);
+//                     $queries_before = $wpdb->num_queries;
+//                     $save_queries = defined('SAVEQUERIES') && SAVEQUERIES;
+//                     $sql_index = $save_queries ? count($wpdb->queries) : 0;
 
-                    try {
-                        return call_user_func_array($original, array_slice($args, 0, $accepted));
-                    } finally {
-                        $sql_time = 0.0;
+//                     try {
+//                         return call_user_func_array($original, array_slice($args, 0, $accepted));
+//                     } finally {
+//                         $sql_time = 0.0;
 
-                        if ($save_queries) {
-                            for ($i = $sql_index, $count = count($wpdb->queries); $i < $count; $i++) {
-                                $sql_time += (float) ($wpdb->queries[$i][1] ?? 0);
-                            }
-                        }
+//                         if ($save_queries) {
+//                             for ($i = $sql_index, $count = count($wpdb->queries); $i < $count; $i++) {
+//                                 $sql_time += (float) ($wpdb->queries[$i][1] ?? 0);
+//                             }
+//                         }
 
-                        $key = $hook . ' | ' . $label;
+//                         $key = $hook . ' | ' . $label;
 
-                        if (!isset($GLOBALS['plnt_ajax_profile'][$key])) {
-                            $GLOBALS['plnt_ajax_profile'][$key] = array(
-                                'calls' => 0,
-                                'total' => 0.0,
-                                'max' => 0.0,
-                                'queries' => 0,
-                                'sql' => 0.0,
-                            );
-                        }
+//                         if (!isset($GLOBALS['plnt_ajax_profile'][$key])) {
+//                             $GLOBALS['plnt_ajax_profile'][$key] = array(
+//                                 'calls' => 0,
+//                                 'total' => 0.0,
+//                                 'max' => 0.0,
+//                                 'queries' => 0,
+//                                 'sql' => 0.0,
+//                             );
+//                         }
 
-                        $row = &$GLOBALS['plnt_ajax_profile'][$key];
-                        $elapsed = microtime(true) - $started;
-                        $row['calls']++;
-                        $row['total'] += $elapsed;
-                        $row['max'] = max($row['max'], $elapsed);
-                        $row['queries'] += $wpdb->num_queries - $queries_before;
-                        $row['sql'] += $sql_time;
-                    }
-                };
-            }
-            unset($entry);
-        }
-        unset($callbacks);
-    }
+//                         $row = &$GLOBALS['plnt_ajax_profile'][$key];
+//                         $elapsed = microtime(true) - $started;
+//                         $row['calls']++;
+//                         $row['total'] += $elapsed;
+//                         $row['max'] = max($row['max'], $elapsed);
+//                         $row['queries'] += $wpdb->num_queries - $queries_before;
+//                         $row['sql'] += $sql_time;
+//                     }
+//                 };
+//             }
+//             unset($entry);
+//         }
+//         unset($callbacks);
+//     }
 
-    add_action('shutdown', function () {
-        $rows = $GLOBALS['plnt_ajax_profile'] ?? array();
+//     add_action('shutdown', function () {
+//         $rows = $GLOBALS['plnt_ajax_profile'] ?? array();
 
-        uasort($rows, static function ($a, $b) {
-            return $b['total'] <=> $a['total'];
-        });
+//         uasort($rows, static function ($a, $b) {
+//             return $b['total'] <=> $a['total'];
+//         });
 
-        foreach ($rows as $label => $row) {
-            error_log(sprintf(
-                '[AJAX callback] %.4fs total | %.4fs max | calls: %d | SQL: %d | SQL time: %.4fs | %s',
-                $row['total'],
-                $row['max'],
-                $row['calls'],
-                $row['queries'],
-                $row['sql'],
-                $label
-            ));
-        }
-    }, PHP_INT_MAX);
-}, PHP_INT_MAX);
+//         foreach ($rows as $label => $row) {
+//             error_log(sprintf(
+//                 '[AJAX callback] %.4fs total | %.4fs max | calls: %d | SQL: %d | SQL time: %.4fs | %s',
+//                 $row['total'],
+//                 $row['max'],
+//                 $row['calls'],
+//                 $row['queries'],
+//                 $row['sql'],
+//                 $label
+//             ));
+//         }
+//     }, PHP_INT_MAX);
+// }, PHP_INT_MAX);
