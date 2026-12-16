@@ -47,7 +47,7 @@ if ( in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', g
 
 /** Административная часть */
 
-require get_template_directory() . '/includes/login-select.php';
+require get_template_directory() . '/includes/shop-manager.php';
 require get_template_directory() . '/includes/admin-fields.php';
 require get_template_directory() . '/includes/admin/opening-import.php';
 require get_template_directory() . '/includes/admin/cat-images.php';
