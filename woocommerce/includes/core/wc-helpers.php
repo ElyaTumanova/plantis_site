@@ -396,6 +396,20 @@ function plnt_get_brand_text($idCats) {
  
 }
 
+// Предзаказы не выбирают дату и интервал, в том числе при AJAX-пересчёте.
+function plnt_delivery_has_backorder() {
+    if (!WC()->cart) return false;
+    foreach (WC()->cart->get_cart() as $item) {
+        $product = $item['data'];
+        if ($product->backorders_allowed()
+            && $item['quantity'] > $product->get_stock_quantity()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+
 // переписана стандартная функция wc_cart_totals_shipping_method_label, которая лежит в woocommerce/plugins/woocommerce/includes/wc-cart-functions.php, чтобы убрать : из названия метода доставки
 function plnt_wc_cart_totals_shipping_method_label( $method ) {
 	$label     = $method->get_label();

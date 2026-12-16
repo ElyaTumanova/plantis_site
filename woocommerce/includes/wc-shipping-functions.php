@@ -66,18 +66,6 @@ add_filter('acf/validate_value/key=field_delivery_date_rules', function($valid, 
     return $valid;
 }, 10, 4);
 
-// Предзаказы не выбирают дату и интервал, в том числе при AJAX-пересчёте.
-function plnt_delivery_has_backorder() {
-    if (!WC()->cart) return false;
-    foreach (WC()->cart->get_cart() as $item) {
-        $product = $item['data'];
-        if ($product->backorders_allowed()
-            && $item['quantity'] > $product->get_stock_quantity()) {
-            return true;
-        }
-    }
-    return false;
-}
 
 function plnt_delivery_conditions($date) {
     $now = plnt_delivery_now();
