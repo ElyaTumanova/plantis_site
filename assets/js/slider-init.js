@@ -688,7 +688,7 @@ if (deliverySliderWrap && deliveryField) {
     new Swiper(deliveryField, {
         slidesPerView: 'auto',
         slidesPerGroup: 1,
-        spaceBetween: 0,
+        spaceBetween: 4,
 
         navigation: {
             prevEl: deliverySliderWrap.querySelector('.swiper-button-prev'),
