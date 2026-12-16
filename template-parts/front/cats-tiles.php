@@ -16,7 +16,7 @@ if ( ! function_exists( 'wc_get_page_permalink' ) ) {
 | Параметры плиток
 |--------------------------------------------------------------------------
 */
-$tiles_acf = get_field('tiles');
+$tiles_acf = get_field( 'tiles', 'option' );
 
 // Карта соответствия ключей ACF системным таксономиям WooCommerce
 $taxonomy_map = [

@@ -38,8 +38,8 @@
   </section>
 
   <?php
-  $front_services_title = get_field( 'front_services_title' ) ?: 'Предоставляемые услуги';
-  $front_services = get_field( 'front_services' );
+  $front_services_title = get_field( 'front_services_title', 'option' ) ?: 'Предоставляемые услуги';
+  $front_services = get_field( 'front_services', 'option' );
 
   if ( empty( $front_services ) ) {
     $front_services = [
@@ -118,12 +118,12 @@
 
   </section>
 
-  <?php if ( have_rows( 'promo-banners' ) ) : ?>
+  <?php if ( have_rows( 'promo-banners', 'option' ) ) : ?>
 
     <section class="section container front__promo grid-2-cols">
       <h2 class="visually-hidden">Специальные предложения</h2>
 
-      <?php while ( have_rows( 'promo-banners' ) ) : the_row();
+      <?php while ( have_rows( 'promo-banners', 'option' ) ) : the_row();
 
         $link          = get_sub_field( 'link' );
         $imageDesktop  = get_sub_field( 'image-desktop' );

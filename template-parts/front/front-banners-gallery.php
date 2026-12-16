@@ -3,7 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly
 }
 
-$banners = get_field('banners');
+$banners = get_field( 'banners', 'option' );
 
 if ( ! empty($banners) ) :
 ?>
