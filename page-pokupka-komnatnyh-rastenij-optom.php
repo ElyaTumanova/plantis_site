@@ -1,7 +1,7 @@
 <?php
 get_header();
 
-$pricelist_link = carbon_get_theme_option( 'pricelist_link' );
+$pricelist_link = get_field('pricelist_link', 'option');
 
 $catalog_link = wc_get_page_permalink( 'shop' );
 

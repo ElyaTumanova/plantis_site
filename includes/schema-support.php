@@ -436,21 +436,7 @@ function plnt_schema_get_organization_data() {
   $shipping_id      = trailingslashit(home_url('/delivery/')) . '#standard-moscow';
   $return_policy_id = trailingslashit(home_url('/refund_returns/')) . '#policy';
 
-	$logo_value = function_exists('carbon_get_theme_option')
-		? carbon_get_theme_option('logo')
-		: '';
-
-	if (is_array($logo_value)) {
-		$logo_value = $logo_value['url'] ?? '';
-	}
-
-	$logo_url = is_numeric($logo_value)
-		? wp_get_attachment_url((int) $logo_value)
-		: esc_url_raw((string) $logo_value);
-
-	if (!$logo_url) {
-		$logo_url = content_url('/uploads/2025/07/Logo.svg');
-	}
+	$logo_url = content_url('/uploads/2025/07/Logo.svg');
 
 	$description = 'Магазин комнатных растений, горшков, кашпо и товаров для ухода с доставкой по Москве и Московской области и офлайн-магазином в Москве.';
 
