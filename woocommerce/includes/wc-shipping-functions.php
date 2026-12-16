@@ -79,7 +79,7 @@ function plnt_delivery_has_backorder() {
     return false;
 }
 
-function plnt_delivery_conditions($date = '') {
+function plnt_delivery_conditions($date) {
     $now = plnt_delivery_now();
     $full_date = plnt_delivery_dates()[$date] ?? '';
     $date_settings = plnt_delivery_rules()[$full_date] ?? array();
@@ -91,8 +91,6 @@ function plnt_delivery_conditions($date = '') {
     $courier = $tariff === 'courier' && (!$threshold || $subtotal < $threshold)
         && (empty($date_settings['courier_urgent_only']) || $urgent);
     $intervals = plnt_delivery_intervals();
-    $chosen = (array) ($date_settings['intervals'] ?? array());
-    $selected = array_values(array_intersect($intervals, $chosen));
     $markups = plnt_get_delivery_interval_markups();
     foreach ($intervals as $interval) {
         $slug = str_replace(array(':', ' - '), array('', '_'), $interval);
@@ -101,23 +99,39 @@ function plnt_delivery_conditions($date = '') {
             $markups[$interval] = (float) $value;
         }
     }
-    if (in_array('custom', $chosen, true)) {
-        $custom = plnt_normalize_custom_delivery_interval($date_settings['custom_interval'] ?? '');
-        if ($custom !== '' && !in_array($custom, $intervals, true)) {
-            $selected[] = $custom;
-            $markups[$custom] = (float) ($date_settings['custom_interval_markup'] ?? 0);
+    $selected_intervals = (array) ($date_settings['intervals'] ?? []);
+    $custom_key = array_search('custom', $selected_intervals, true);
+
+    if ($custom_key !== false) {
+        $custom_interval = plnt_normalize_custom_delivery_interval($date_settings['custom_interval'] ?? '');
+
+        if ($custom_interval !== '') {
+            $selected_intervals[$custom_key] = $custom_interval;
+            $markups[$custom_interval] = (float) ($date_settings['custom_interval_markup'] ?? 0);
+        } else {
+            unset($selected_intervals[$custom_key]);
+            $selected_intervals = array_values($selected_intervals);
         }
     }
-    if ($selected) $intervals = array_values(array_unique($selected));
-    $same_day_blocked = $full_date !== '' && $full_date === $now->format('Y-m-d') && (
-        !empty($date_settings['disable_urgent_delivery']) ||
-        (!empty($date_settings['disable_urgent_large_delivery']) && WC()->cart && check_if_large_delivery())
-    );
+
+    if ($selected_intervals) {
+        $intervals = $selected_intervals;
+    }
+
+    $delivery_blocked = !empty($date_settings['disable_delivery'])
+        || (
+            $full_date !== ''
+            && $full_date === $now->format('Y-m-d')
+            && (
+                !empty($date_settings['disable_urgent_delivery'])
+                || (!empty($date_settings['disable_urgent_large_delivery']) && WC()->cart && check_if_large_delivery())
+            )
+        );
     return array(
         'urgent' => $urgent, 'courier' => $courier, 'tariff' => $tariff,
         'courierThreshold' => $threshold,
         'intervals' => $intervals, 'intervalMarkups' => $markups,
-        'deliveryBlocked' => !empty($date_settings['disable_delivery']) || $same_day_blocked,
+        'deliveryBlocked' => $delivery_blocked,
         'pickupBlocked' => !empty($date_settings['disable_pickup']),
         'costInMkad' => ($date_settings['cost_in_mkad'] ?? '') !== ''
             ? (float) $date_settings['cost_in_mkad']
