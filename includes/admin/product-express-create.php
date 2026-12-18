@@ -5,6 +5,14 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+/** Фильтровые атрибуты вычисляются только при создании товара. */
+function plnt_express_is_derived_taxonomy( string $taxonomy ): bool {
+    return in_array( rawurldecode( $taxonomy ), array(
+        rawurldecode( wc_attribute_taxonomy_name( 'полив_фильтр' ) ),
+        rawurldecode( wc_attribute_taxonomy_name( 'фосвещение' ) ),
+    ), true );
+}
+
 /** Зарегистрированные глобальные атрибуты для интерфейса. */
 function plnt_express_product_attribute_choices(): array {
     if ( ! function_exists( 'wc_get_attribute_taxonomies' ) ) {
@@ -16,7 +24,7 @@ function plnt_express_product_attribute_choices(): array {
     foreach ( (array) wc_get_attribute_taxonomies() as $attribute ) {
         $taxonomy = wc_attribute_taxonomy_name( (string) $attribute->attribute_name );
 
-        if ( taxonomy_exists( $taxonomy ) ) {
+        if ( taxonomy_exists( $taxonomy ) && ! plnt_express_is_derived_taxonomy( $taxonomy ) ) {
             $choices[] = array(
                 'taxonomy' => $taxonomy,
                 'label'    => (string) $attribute->attribute_label,
@@ -29,6 +37,7 @@ function plnt_express_product_attribute_choices(): array {
 
 /** Проверка таксономий, доступных для выбора через поиск. */
 function plnt_express_product_allowed_taxonomy( string $taxonomy ): bool {
+    if ( plnt_express_is_derived_taxonomy( $taxonomy ) ) { return false; }
     return in_array( $taxonomy, array( 'product_cat', 'product_tag', 'product_brand' ), true )
         || ( taxonomy_exists( $taxonomy ) && (bool) wc_attribute_taxonomy_id_by_name( $taxonomy ) );
 }
@@ -37,12 +46,10 @@ function plnt_express_product_allowed_taxonomy( string $taxonomy ): bool {
 function plnt_express_product_plant_attribute_presets(): array {
     $wanted = array(
         array( 'type' => 'global', 'slug' => 'size', 'visible' => false ),
+        array( 'type' => 'custom', 'name' => 'Высота растения', 'visible' => true ),
         array( 'type' => 'global', 'slug' => 'poliv', 'visible' => true ),
-        array( 'type' => 'global', 'slug' => 'полив_фильтр', 'visible' => false ),
         array( 'type' => 'global', 'slug' => 'vlazhnost', 'visible' => true ),
         array( 'type' => 'global', 'slug' => 'svet', 'visible' => true ),
-        array( 'type' => 'global', 'slug' => 'фосвещение', 'visible' => false ),
-        array( 'type' => 'custom', 'name' => 'Высота растения', 'visible' => true ),
         array( 'type' => 'custom', 'name' => 'Транспортировочный горшок', 'visible' => true ),
         array( 'type' => 'global', 'slug' => 'для-пересадки', 'visible' => true ),
         array( 'type' => 'global', 'slug' => 'country', 'visible' => true ),
@@ -235,10 +242,19 @@ function plnt_express_product_suggest_sku_ajax(): void {
             }
         }
     }
-    if ( ! $prefix ) {
-        wp_send_json_success( array( 'prefix' => '', 'last' => '', 'next' => '', 'name' => '', 'isPlant' => $is_plant, 'isPot' => $is_pot ) );
+    $default_tags = array();
+    if ( function_exists( 'plnt_get_category_tags' ) ) {
+        foreach ( plnt_get_category_tags( $categories ) as $tag_id ) {
+            $tag = get_term( $tag_id, 'product_tag' );
+            if ( $tag && ! is_wp_error( $tag ) ) {
+                $default_tags[] = array( 'id' => (int) $tag->term_id, 'text' => $tag->name );
+            }
+        }
     }
-    wp_send_json_success( array_merge( array( 'prefix' => $prefix, 'isPlant' => $is_plant, 'isPot' => $is_pot ), plnt_express_product_next_sku( $prefix, $categories ) ) );
+    if ( ! $prefix ) {
+        wp_send_json_success( array( 'prefix' => '', 'last' => '', 'next' => '', 'name' => '', 'isPlant' => $is_plant, 'isPot' => $is_pot, 'defaultTags' => $default_tags ) );
+    }
+    wp_send_json_success( array_merge( array( 'prefix' => $prefix, 'isPlant' => $is_plant, 'isPot' => $is_pot, 'defaultTags' => $default_tags ), plnt_express_product_next_sku( $prefix, $categories ) ) );
 }
 
 add_action( 'admin_enqueue_scripts', 'plnt_express_product_enqueue' );
@@ -372,6 +388,7 @@ function plnt_express_product_render_modal(): void {
     if ( ! plnt_express_product_is_admin_screen() ) {
         return;
     }
+    $is_invoice = isset( $_GET['page'] ) && sanitize_key( wp_unslash( $_GET['page'] ) ) === 'plnt-pa-edit';
     ?>
     <div id="plnt-express-modal" class="plnt-express-modal" hidden>
         <div class="plnt-express-modal__backdrop"></div>
@@ -396,16 +413,16 @@ function plnt_express_product_render_modal(): void {
                              <input id="plnt-express-name" name="name" type="text" maxlength="200" required placeholder="Название товара">
                          </div>
                          <div class="plnt-express-modal__field">
-                             <label for="plnt-express-price">Цена продажи, ₽ <span class="required">*</span></label>
-                             <input id="plnt-express-price" name="price" type="text" inputmode="decimal" required placeholder="0">
+                             <label for="plnt-express-latin">Латинское наименование</label>
+                             <input id="plnt-express-latin" name="latin_name" type="text" placeholder="Латинское наименование">
                          </div>
                          <div class="plnt-express-modal__field">
                              <label for="plnt-express-cost">Цена закупки, ₽</label>
-                             <input id="plnt-express-cost" name="cost" type="text" inputmode="decimal" placeholder="0">
+                             <input id="plnt-express-cost" name="cost" type="text" inputmode="decimal" placeholder="0" <?php if ( $is_invoice ) { echo 'value="0" disabled'; } ?>>
                          </div>
                          <div class="plnt-express-modal__field">
-                             <label for="plnt-express-stock">Количество</label>
-                             <input id="plnt-express-stock" name="stock" type="number" min="0" step="1" placeholder="0">
+                             <label for="plnt-express-price">Цена продажи, ₽ <?php if ( ! $is_invoice ) { echo '<span class="required">*</span>'; } ?></label>
+                             <input id="plnt-express-price" name="price" type="text" inputmode="decimal" placeholder="0" <?php echo $is_invoice ? 'value="0" disabled' : 'required'; ?>>
                          </div>
                      </div>
 
@@ -633,8 +650,91 @@ function plnt_express_product_term_ids( $raw, string $taxonomy ): array {
     return array_values( $result );
 }
 
+function plnt_express_money_input( $value ): ?string {
+    if ( ! is_scalar( $value ) ) { return null; }
+    $s = preg_replace( '/[\s\x{00a0}\x{202f}]+/u', '', (string) $value );
+    if ( ! is_string( $s ) || ! preg_match( '/^\d+(?:[.,]\d+)*$/D', $s ) ) { return null; }
+    $dot = strrpos( $s, '.' );
+    $comma = strrpos( $s, ',' );
+    if ( false !== $dot && false !== $comma ) {
+        $pos = max( $dot, $comma );
+        $whole = substr( $s, 0, $pos );
+        $fraction = substr( $s, $pos + 1 );
+        $group = $s[$pos] === '.' ? ',' : '.';
+        if ( ! preg_match( '/^\d{1,3}(?:' . preg_quote( $group, '/' ) . '\d{3})+$/D', $whole ) ) { return null; }
+        $s = str_replace( $group, '', $whole ) . '.' . $fraction;
+    } elseif ( false !== $dot || false !== $comma ) {
+        $separator = false !== $dot ? '.' : ',';
+        $parts = explode( $separator, $s );
+        if ( count( $parts ) > 2 || ( strlen( $parts[1] ) === 3 && strlen( $parts[0] ) <= 3 && $parts[0][0] !== '0' ) ) {
+            if ( ! preg_match( '/^\d{1,3}(?:' . preg_quote( $separator, '/' ) . '\d{3})+$/D', $s ) ) { return null; }
+            $s = implode( '', $parts );
+        } else {
+            $s = implode( '.', $parts );
+        }
+    }
+    $parts = explode( '.', $s, 2 );
+    $whole = ltrim( $parts[0], '0' );
+    $whole = $whole === '' ? '0' : $whole;
+    $fraction = rtrim( $parts[1] ?? '', '0' );
+    if ( strlen( $fraction ) > 2 || strlen( $whole ) > 16 ) { return null; }
+    return $whole . ( $fraction === '' ? '' : '.' . $fraction );
+}
+
+
 /** Сохранение экспресс-товара; стандартные сохранения других товаров не меняем. */
 add_action( 'wp_ajax_plnt_express_create_product', 'plnt_express_product_create_ajax' );
+
+/** Маппинг только для вновь создаваемого экспресс-товара. */
+function plnt_express_derived_term_slug( string $source, string $slug ): string {
+    $slug = rawurldecode( $slug );
+    if ( 'poliv' === $source ) {
+        if ( 'полив-без-подсушивания-земляного-ком' === $slug ) { return 'обильный'; }
+        if ( 'редкий-полив-с-просушкой-земляного-ко' === $slug ) { return 'редкий'; }
+        return 'умеренный';
+    }
+    return 'теневыносливые' === $slug ? 'тень' : $slug;
+}
+
+function plnt_express_add_derived_attributes( array $attributes ): array {
+    foreach ( array( 'poliv' => 'полив_фильтр', 'svet' => 'фосвещение' ) as $source => $target ) {
+        $source_taxonomy = wc_attribute_taxonomy_name( $source );
+        $target_taxonomy = wc_attribute_taxonomy_name( $target );
+        $slugs = array();
+        foreach ( $attributes as $attribute ) {
+            if ( $attribute->get_id() && $attribute->get_name() === $source_taxonomy ) {
+                foreach ( $attribute->get_options() as $term_id ) {
+                    $term = get_term( (int) $term_id, $source_taxonomy );
+                    if ( $term && ! is_wp_error( $term ) ) {
+                        $slugs[] = plnt_express_derived_term_slug( $source, $term->slug );
+                    }
+                }
+            }
+        }
+        if ( ! $slugs ) { continue; }
+        $target_id = (int) wc_attribute_taxonomy_id_by_name( $target_taxonomy );
+        if ( ! $target_id || ! taxonomy_exists( $target_taxonomy ) ) {
+            throw new RuntimeException( 'Не найден фильтровый атрибут «' . $target . '».' );
+        }
+        $term_ids = array();
+        foreach ( array_unique( $slugs ) as $slug ) {
+            $term = get_term_by( 'slug', $slug, $target_taxonomy );
+            if ( ! $term || is_wp_error( $term ) ) {
+                throw new RuntimeException( 'В атрибуте «' . $target . '» не найдено значение «' . $slug . '».' );
+            }
+            $term_ids[] = (int) $term->term_id;
+        }
+        $attribute = new WC_Product_Attribute();
+        $attribute->set_id( $target_id );
+        $attribute->set_name( $target_taxonomy );
+        $attribute->set_options( array_values( array_unique( $term_ids ) ) );
+        $attribute->set_visible( false );
+        $attribute->set_variation( false );
+        $attribute->set_position( count( $attributes ) );
+        $attributes[] = $attribute;
+    }
+    return $attributes;
+}
 
 function plnt_express_product_create_ajax(): void {
     if ( ! current_user_can( 'edit_products' ) || ! class_exists( 'WC_Product_Simple' ) ) {
@@ -645,25 +745,13 @@ function plnt_express_product_create_ajax(): void {
 
     $name = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
     $sku  = isset( $_POST['sku'] ) ? wc_clean( wp_unslash( $_POST['sku'] ) ) : '';
-    $price_raw = isset( $_POST['price'] ) ? wc_format_decimal( wp_unslash( $_POST['price'] ) ) : '';
+    $latin_name = isset( $_POST['latin_name'] ) && is_scalar( $_POST['latin_name'] )
+        ? sanitize_text_field( wp_unslash( $_POST['latin_name'] ) ) : '';
+    $price_raw = $is_invoice ? '0' : plnt_express_money_input( wp_unslash( $_POST['price'] ?? '' ) );
     $weight_raw = isset( $_POST['weight'] ) ? wc_format_decimal( wp_unslash( $_POST['weight'] ) ) : '';
-    $stock_raw = isset( $_POST['stock'] ) && is_scalar( $_POST['stock'] )
-        ? trim( (string) wp_unslash( $_POST['stock'] ) )
-        : '';
-    $stock_quantity = null;
 
-    if ( '' === $name || '' === $price_raw || ! is_numeric( $price_raw ) || (float) $price_raw < 0 ) {
+    if ( '' === $name || null === $price_raw || (float) $price_raw >= 1e16 ) {
         wp_send_json_error( array( 'message' => 'Заполните название и корректную цену продажи.' ), 400 );
-    }
-
-    if ( '' !== $stock_raw ) {
-        $stock_quantity = filter_var( $stock_raw, FILTER_VALIDATE_INT, array(
-            'options' => array( 'min_range' => 0 ),
-        ) );
-
-        if ( false === $stock_quantity ) {
-            wp_send_json_error( array( 'message' => 'Количество должно быть целым неотрицательным числом.' ), 400 );
-        }
     }
 
     if ( '' !== $weight_raw && ( ! is_numeric( $weight_raw ) || (float) $weight_raw < 0 ) ) {
@@ -721,7 +809,7 @@ function plnt_express_product_create_ajax(): void {
 
         if ( 'global' === $type ) {
             $taxonomy = isset( $row['taxonomy'] ) ? sanitize_text_field( (string) $row['taxonomy'] ) : '';
-            if ( ! taxonomy_exists( $taxonomy ) || ! wc_attribute_taxonomy_id_by_name( $taxonomy ) ) {
+            if ( plnt_express_is_derived_taxonomy( $taxonomy ) || ! taxonomy_exists( $taxonomy ) || ! wc_attribute_taxonomy_id_by_name( $taxonomy ) ) {
                 continue;
             }
             $terms = plnt_express_product_term_ids( $row['terms'] ?? array(), $taxonomy );
@@ -756,6 +844,7 @@ function plnt_express_product_create_ajax(): void {
 
     try {
         $product->set_name( $name );
+        $product->set_short_description( $latin_name );
         $product->set_status( 'private' );
         $product->set_slug( sanitize_title( $name ) );
         $product->set_regular_price( $price_raw );
@@ -766,18 +855,12 @@ function plnt_express_product_create_ajax(): void {
         if ( '' !== $weight_raw ) {
             $product->set_weight( $weight_raw );
         }
-        $product->set_attributes( $attributes );
+        $product->set_attributes( plnt_express_add_derived_attributes( $attributes ) );
 
         // Управление запасами включено всегда; приход из накладной учтётся при её проведении.
         $product->set_manage_stock( true );
-        if ( $is_invoice ) {
-            // Поступление в накладной не является начальным остатком товара.
-            $product->set_stock_quantity( 0 );
-            $product->set_stock_status( 'outofstock' );
-        } elseif ( null !== $stock_quantity ) {
-            $product->set_stock_quantity( $stock_quantity );
-            $product->set_stock_status( $stock_quantity > 0 ? 'instock' : 'outofstock' );
-        }
+        $product->set_stock_quantity( 0 );
+        $product->set_stock_status( 'outofstock' );
 
         $product_id = (int) $product->save();
         if ( $brands && taxonomy_exists( 'product_brand' ) ) {
@@ -806,6 +889,9 @@ function plnt_express_product_create_ajax(): void {
 
     wp_send_json_success( array(
         'id'       => $product_id,
+        'sku'      => $product->get_sku(),
+        'retail_price' => $price_raw,
+        'retail_on_sale' => false,
         'editUrl'  => get_edit_post_link( $product_id, '' ),
         'isPlant'  => $is_plant,
         'message'  => $is_plant

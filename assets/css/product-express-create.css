@@ -163,7 +163,7 @@ body.plnt-express-open {
 }
 
 .plnt-express-modal__grid--main {
-    grid-template-columns: minmax(0, 3fr) repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(100px, 1fr) minmax(100px, 1fr);
 }
 
 .plnt-express-modal__grid--category {

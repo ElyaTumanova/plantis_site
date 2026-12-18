@@ -28,7 +28,7 @@ function plnt_category_attrs_get_attributes(): array {
     foreach ( wc_get_attribute_taxonomies() as $attribute ) {
         $taxonomy = wc_attribute_taxonomy_name( $attribute->attribute_name );
 
-        if ( taxonomy_exists( $taxonomy ) ) {
+        if ( taxonomy_exists( $taxonomy ) && ! in_array( rawurldecode( $taxonomy ), array( rawurldecode( wc_attribute_taxonomy_name( 'полив_фильтр' ) ), rawurldecode( wc_attribute_taxonomy_name( 'фосвещение' ) ) ), true ) ) {
             $attributes[ $taxonomy ] = $attribute->attribute_label ?: $attribute->attribute_name;
         }
     }
@@ -94,6 +94,25 @@ function plnt_get_category_attributes( array $category_ids ): array {
     return $configured;
 }
 
+/** Метки, заданные в выбранных категориях растений и их родителях. */
+function plnt_get_category_tags( array $category_ids ): array {
+    $ids = array();
+    foreach ( array_unique( array_map( 'absint', $category_ids ) ) as $id ) {
+        if ( ! $id || ! plnt_category_attrs_is_plant( $id ) ) { continue; }
+        $ids = array_merge( $ids, array( $id ), get_ancestors( $id, 'product_cat', 'taxonomy' ) );
+    }
+    $tags = array();
+    foreach ( array_unique( array_map( 'absint', $ids ) ) as $id ) {
+        if ( ! plnt_category_attrs_is_plant( $id ) ) { continue; }
+        $saved = get_term_meta( $id, 'plnt_plant_category_tags', true );
+        foreach ( is_array( $saved ) ? $saved : array() as $tag_id ) {
+            $tag = get_term( absint( $tag_id ), 'product_tag' );
+            if ( $tag && ! is_wp_error( $tag ) ) { $tags[(int) $tag->term_id] = (int) $tag->term_id; }
+        }
+    }
+    return array_values( $tags );
+}
+
 add_action( 'admin_enqueue_scripts', 'plnt_category_attrs_enqueue_assets' );
 
 function plnt_category_attrs_enqueue_assets( string $hook ): void {
@@ -123,7 +142,7 @@ function plnt_category_attrs_render( $term ): void {
     $data  = array();
 
     // В этих строках атрибут задан заранее, а значения выбираются для категории при необходимости.
-    $default_slugs = array( 'poliv', 'полив_фильтр', 'vlazhnost', 'svet', 'фосвещение' );
+    $default_slugs = array( 'poliv', 'vlazhnost', 'svet' );
     $default_taxonomies = array();
     foreach ( $default_slugs as $slug ) {
         $default_taxonomies[] = wc_attribute_taxonomy_name( $slug );
@@ -139,7 +158,22 @@ function plnt_category_attrs_render( $term ): void {
 
         $data[ $taxonomy ] = array( 'label' => $label, 'values' => $values );
     }
+    $saved_tags = get_term_meta( $term->term_id, 'plnt_plant_category_tags', true );
+    $saved_tags = is_array( $saved_tags ) ? array_map( 'intval', $saved_tags ) : array();
+    $tags = get_terms( array( 'taxonomy' => 'product_tag', 'hide_empty' => false, 'orderby' => 'name' ) );
     ?>
+    <tr class="form-field">
+        <th scope="row"><label for="plnt-category-tags">Метки товаров</label></th>
+        <td>
+            <input type="hidden" name="plnt_category_tags_present" value="1">
+            <select id="plnt-category-tags" name="plnt_category_tags[]" multiple style="width:100%;max-width:680px;">
+                <?php foreach ( is_wp_error( $tags ) ? array() : $tags as $tag ) : ?>
+                    <option value="<?php echo (int) $tag->term_id; ?>" <?php selected( in_array( (int) $tag->term_id, $saved_tags, true ) ); ?>><?php echo esc_html( $tag->name ); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <p class="description">Метки подставляются при экспресс-создании нового товара из этой категории.</p>
+        </td>
+    </tr>
     <tr class="form-field">
         <th scope="row"><label>Атрибуты товаров</label></th>
         <td>
@@ -156,6 +190,9 @@ function plnt_category_attrs_render( $term ): void {
                 const container = document.getElementById('plnt-category-attributes');
                 const addButton = document.getElementById('plnt-category-attribute-add');
                 let nextIndex = 0;
+                if (window.jQuery && window.jQuery.fn.selectWoo) {
+                    window.jQuery('#plnt-category-tags').selectWoo({width: '100%', placeholder: 'Выберите метки', closeOnSelect: false});
+                }
 
                 const present = document.createElement('input');
                 present.type = 'hidden';
@@ -269,6 +306,20 @@ function plnt_category_attrs_save( int $term_id ): void {
         || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['plnt_category_attrs_nonce'] ) ), 'plnt_category_attrs_save' )
         || ! isset( $_POST['plnt_category_attrs_present'] ) ) {
         return;
+    }
+
+    if ( isset( $_POST['plnt_category_tags_present'] ) ) {
+        $tags = array();
+        foreach ( isset( $_POST['plnt_category_tags'] ) && is_array( $_POST['plnt_category_tags'] ) ? wp_unslash( $_POST['plnt_category_tags'] ) : array() as $raw_id ) {
+            $id = absint( $raw_id );
+            $tag = $id ? get_term( $id, 'product_tag' ) : null;
+            if ( $tag && ! is_wp_error( $tag ) ) { $tags[$id] = $id; }
+        }
+        if ( $tags ) {
+            update_term_meta( $term_id, 'plnt_plant_category_tags', array_values( $tags ) );
+        } else {
+            delete_term_meta( $term_id, 'plnt_plant_category_tags' );
+        }
     }
 
     $taxonomies = isset( $_POST['plnt_category_attr_taxonomy'] ) && is_array( $_POST['plnt_category_attr_taxonomy'] )

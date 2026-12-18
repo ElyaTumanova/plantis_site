@@ -339,7 +339,7 @@ function wc_log_compare_after_save($product) {
         $invoice = $GLOBALS['wc_pa_invoice_logging'];
 
         $summary .= sprintf(
-            ' | Накладная №%s от %s (ID %d)',
+            ' | Накладная №%s от %s [invoice_id:%d]',
             wc_stringify($invoice['number']),
             mysql2date('d.m.Y', $invoice['date']),
             (int) $invoice['id']
@@ -547,7 +547,9 @@ function wc_render_product_log_text($text) {
         $url = add_query_arg(['page' => 'plnt-pa-adjustments', 'id' => (int) $adjustment[1]], admin_url('admin.php'));
         return preg_replace('/Корректировка №(\d+) от (\d{2}\.\d{2}\.\d{4})/u', '<a href="' . esc_url($url) . '">Корректировка №$1</a> от $2', $html, 1);
     }
-    if (!preg_match('/\s*\[invoice_id:(\d+)\]/', $html, $match)) return $html;
+    if (!preg_match('/\s*\[invoice_id:(\d+)\]/', $html, $match)
+        && !preg_match('/Накладная №[^|]+? от \d{2}\.\d{2}\.\d{4}(\s*\(ID (\d+)\))/', $html, $legacy)) return $html;
+    if (empty($match)) $match = [$legacy[1], $legacy[2]];
     $id = (int) $match[1];
     $html = str_replace($match[0], '', $html);
     $url = add_query_arg(['page' => 'plnt-pa-edit', 'id' => $id], admin_url('admin.php'));
