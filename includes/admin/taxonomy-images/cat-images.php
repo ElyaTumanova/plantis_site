@@ -74,39 +74,19 @@ function plnt_product_cat_front_image_admin_scripts( $hook ) {
         return;
     }
 
+    $script = __DIR__ . '/cat-images.js';
+    if ( ! is_readable( $script ) ) {
+        return;
+    }
+
     wp_enqueue_media();
-
-    wp_add_inline_script( 'jquery-core', "
-        jQuery(function($) {
-            let frame;
-
-            $(document).on('click', '.plnt-upload-front-image', function(e) {
-                e.preventDefault();
-
-                frame = wp.media({
-                    title: 'Выберите изображение',
-                    button: { text: 'Использовать' },
-                    multiple: false
-                });
-
-                frame.on('select', function() {
-                    const attachment = frame.state().get('selection').first().toJSON();
-
-                    $('#front_image').val(attachment.id);
-                    $('#front_image_preview').html('<img src=\"' + attachment.sizes.thumbnail.url + '\" style=\"max-width:150px;height:auto;\" />');
-                });
-
-                frame.open();
-            });
-
-            $(document).on('click', '.plnt-remove-front-image', function(e) {
-                e.preventDefault();
-
-                $('#front_image').val('');
-                $('#front_image_preview').html('');
-            });
-        });
-    " );
+    wp_enqueue_script(
+        'plnt-cat-images',
+        get_template_directory_uri() . '/includes/admin/taxonomy-images/cat-images.js',
+        array( 'jquery', 'media-editor' ),
+        filemtime( $script ),
+        true
+    );
 }
 
 add_action( 'product_cat_add_form_fields', 'plnt_add_product_cat_catalog_image_field' );
@@ -178,52 +158,6 @@ function plnt_save_product_cat_catalog_image( $term_id ) {
 		);
 	}
 }
-
-add_action( 'admin_enqueue_scripts', 'plnt_product_cat_catalog_image_admin_scripts' );
-function plnt_product_cat_catalog_image_admin_scripts( $hook ) {
-
-	if ( $hook !== 'edit-tags.php' && $hook !== 'term.php' ) {
-		return;
-	}
-
-	wp_enqueue_media();
-
-	wp_add_inline_script( 'jquery-core', "
-		jQuery(function($) {
-
-			$(document).on('click', '.plnt-upload-catalog-image', function(e) {
-				e.preventDefault();
-
-				const frame = wp.media({
-					title: 'Выберите изображение',
-					button: { text: 'Использовать' },
-					multiple: false
-				});
-
-				frame.on('select', function() {
-					const attachment = frame.state().get('selection').first().toJSON();
-
-					$('#catalog_image').val(attachment.id);
-					$('#catalog_image_preview').html(
-						'<img src=\"' + attachment.sizes.thumbnail.url + '\" style=\"max-width:150px;height:auto;\" />'
-					);
-				});
-
-				frame.open();
-			});
-
-			$(document).on('click', '.plnt-remove-catalog-image', function(e) {
-				e.preventDefault();
-
-				$('#catalog_image').val('');
-				$('#catalog_image_preview').html('');
-			});
-
-		});
-	" );
-}
-
-
 
 // Front image для меток
 add_action( 'product_tag_add_form_fields', 'plnt_add_product_cat_front_image_field' );

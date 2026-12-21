@@ -251,10 +251,19 @@ function plnt_express_product_suggest_sku_ajax(): void {
             }
         }
     }
-    if ( ! $prefix ) {
-        wp_send_json_success( array( 'prefix' => '', 'last' => '', 'next' => '', 'name' => '', 'isPlant' => $is_plant, 'isPot' => $is_pot, 'defaultTags' => $default_tags ) );
+    $default_brands = array();
+    if ( taxonomy_exists( 'product_brand' ) && function_exists( 'plnt_get_category_brands' ) ) {
+        foreach ( plnt_get_category_brands( $categories ) as $brand_id ) {
+            $brand = get_term( $brand_id, 'product_brand' );
+            if ( $brand && ! is_wp_error( $brand ) ) {
+                $default_brands[] = array( 'id' => (int) $brand->term_id, 'text' => $brand->name );
+            }
+        }
     }
-    wp_send_json_success( array_merge( array( 'prefix' => $prefix, 'isPlant' => $is_plant, 'isPot' => $is_pot, 'defaultTags' => $default_tags ), plnt_express_product_next_sku( $prefix, $categories ) ) );
+    if ( ! $prefix ) {
+        wp_send_json_success( array( 'prefix' => '', 'last' => '', 'next' => '', 'name' => '', 'isPlant' => $is_plant, 'isPot' => $is_pot, 'defaultTags' => $default_tags, 'defaultBrands' => $default_brands ) );
+    }
+    wp_send_json_success( array_merge( array( 'prefix' => $prefix, 'isPlant' => $is_plant, 'isPot' => $is_pot, 'defaultTags' => $default_tags, 'defaultBrands' => $default_brands ), plnt_express_product_next_sku( $prefix, $categories ) ) );
 }
 
 add_action( 'admin_enqueue_scripts', 'plnt_express_product_enqueue' );
@@ -342,22 +351,44 @@ add_action( 'acf/init', function () {
 
 } );
 
+/** URL каталога этого PHP-файла внутри активной (или родительской) темы. */
+function plnt_express_product_asset_base_url(): string {
+    $module_dir = wp_normalize_path( __DIR__ );
+    $themes = array(
+        array( get_stylesheet_directory(), get_stylesheet_directory_uri() ),
+        array( get_template_directory(), get_template_directory_uri() ),
+    );
+    foreach ( $themes as $theme ) {
+        $root = rtrim( wp_normalize_path( realpath( $theme[0] ) ?: $theme[0] ), '/' );
+        if ( $module_dir === $root ) {
+            return untrailingslashit( $theme[1] );
+        }
+        if ( 0 === strpos( $module_dir, $root . '/' ) ) {
+            $relative = substr( $module_dir, strlen( $root ) + 1 );
+            return untrailingslashit( $theme[1] ) . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $relative ) ) );
+        }
+    }
+    return '';
+}
+
 function plnt_express_product_enqueue( string $hook ): void {
     if ( ! plnt_express_product_is_admin_screen() ) {
         return;
     }
 
-    $script = 'assets/js/product-express-create.js';
-    $style  = 'assets/css/product-express-create.css';
-    $script_path = get_theme_file_path( $script );
-    $style_path  = get_theme_file_path( $style );
+    $base_url = plnt_express_product_asset_base_url();
+    $script_path = __DIR__ . '/product-express-create.js';
+    $style_path  = __DIR__ . '/product-express-create.css';
+    if ( '' === $base_url || ! is_readable( $script_path ) || ! is_readable( $style_path ) ) {
+        return;
+    }
 
     wp_enqueue_script( 'selectWoo' );
     wp_enqueue_style( 'select2' );
 
     wp_enqueue_script(
         'plnt-express-product',
-        get_theme_file_uri( $script ),
+        $base_url . '/product-express-create.js',
         array( 'jquery', 'selectWoo' ),
         filemtime( $script_path ),
         true
@@ -375,7 +406,7 @@ function plnt_express_product_enqueue( string $hook ): void {
 
     wp_enqueue_style(
         'plnt-express-product',
-        get_theme_file_uri( $style ),
+        $base_url . '/product-express-create.css',
         array(), // Не блокируем CSS модалки из-за отсутствующей регистрации стиля select2.
         filemtime( $style_path )
     );
@@ -521,9 +552,9 @@ function plnt_express_product_search_terms(): void {
     }
 
     $search = isset( $_GET['search'] ) ? sanitize_text_field( wp_unslash( $_GET['search'] ) ) : '';
-    // Все метки и значения атрибутов можно загрузить разом для локального поиска.
+    // Метки, бренды и значения атрибутов можно загрузить разом для локального поиска.
     $all_attribute_terms = isset( $_GET['all'] ) && '1' === (string) $_GET['all']
-        && ! in_array( $taxonomy, array( 'product_cat', 'product_brand' ), true );
+        && 'product_cat' !== $taxonomy;
     $terms  = get_terms( array(
         'taxonomy'   => $taxonomy,
         'hide_empty' => false,

@@ -41,20 +41,20 @@ function plnt_plant_cross_sell_enqueue_settings_assets( string $hook ): void {
         return;
     }
 
-    $style = 'assets/css/product-cross-sells-settings.css';
+    $style = 'includes/admin/product-cross-sells/product-cross-sells-settings.css';
 
     wp_enqueue_style(
         'plnt-product-links-settings',
         get_template_directory_uri() . '/' . $style,
         array(),
-        filemtime( get_template_directory() . '/' . $style )
+        is_readable( __DIR__ . '/product-cross-sells-settings.css' ) ? filemtime( __DIR__ . '/product-cross-sells-settings.css' ) : null
     );
 
     if ( $hook !== $cross_sell_page ) {
         return;
     }
 
-    $script = 'assets/js/product-cross-sells-settings.js';
+    $script = 'includes/admin/product-cross-sells/product-cross-sells-settings.js';
 
     wp_enqueue_script( 'jquery-ui-sortable' );
 
@@ -62,7 +62,7 @@ function plnt_plant_cross_sell_enqueue_settings_assets( string $hook ): void {
         'plnt-product-links-settings',
         get_template_directory_uri() . '/' . $script,
         array( 'jquery', 'jquery-ui-sortable' ),
-        filemtime( get_template_directory() . '/' . $script ),
+        is_readable( __DIR__ . '/product-cross-sells-settings.js' ) ? filemtime( __DIR__ . '/product-cross-sells-settings.js' ) : null,
         true
     );
 

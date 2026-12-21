@@ -94,23 +94,57 @@ function plnt_get_category_attributes( array $category_ids ): array {
     return $configured;
 }
 
-/** Метки, заданные в выбранных категориях растений и их родителях. */
-function plnt_get_category_tags( array $category_ids ): array {
+/** Значения настроек категорий растений и их родителей, без дубликатов. */
+function plnt_get_category_default_terms( array $category_ids, string $taxonomy, string $meta_key ): array {
+    if ( ! taxonomy_exists( $taxonomy ) ) { return array(); }
     $ids = array();
     foreach ( array_unique( array_map( 'absint', $category_ids ) ) as $id ) {
         if ( ! $id || ! plnt_category_attrs_is_plant( $id ) ) { continue; }
         $ids = array_merge( $ids, array( $id ), get_ancestors( $id, 'product_cat', 'taxonomy' ) );
     }
-    $tags = array();
+    $result = array();
     foreach ( array_unique( array_map( 'absint', $ids ) ) as $id ) {
         if ( ! plnt_category_attrs_is_plant( $id ) ) { continue; }
-        $saved = get_term_meta( $id, 'plnt_plant_category_tags', true );
-        foreach ( is_array( $saved ) ? $saved : array() as $tag_id ) {
-            $tag = get_term( absint( $tag_id ), 'product_tag' );
-            if ( $tag && ! is_wp_error( $tag ) ) { $tags[(int) $tag->term_id] = (int) $tag->term_id; }
+        $saved = get_term_meta( $id, $meta_key, true );
+        foreach ( is_array( $saved ) ? $saved : array() as $term_id ) {
+            $term_id = absint( $term_id );
+            $term = $term_id ? get_term( $term_id, $taxonomy ) : null;
+            if ( $term && ! is_wp_error( $term ) ) {
+                $result[(int) $term->term_id] = (int) $term->term_id;
+            }
         }
     }
-    return array_values( $tags );
+    return array_values( $result );
+}
+
+/** Метки, заданные в выбранных категориях растений и их родителях. */
+function plnt_get_category_tags( array $category_ids ): array {
+    return plnt_get_category_default_terms( $category_ids, 'product_tag', 'plnt_plant_category_tags' );
+}
+
+/** Бренды, заданные в выбранных категориях растений и их родителях. */
+function plnt_get_category_brands( array $category_ids ): array {
+    return plnt_get_category_default_terms( $category_ids, 'product_brand', 'plnt_plant_category_brands' );
+}
+
+/** URL каталога этого PHP-файла внутри активной (или родительской) темы. */
+function plnt_category_attrs_asset_base_url(): string {
+    $module_dir = wp_normalize_path( __DIR__ );
+    $themes = array(
+        array( get_stylesheet_directory(), get_stylesheet_directory_uri() ),
+        array( get_template_directory(), get_template_directory_uri() ),
+    );
+    foreach ( $themes as $theme ) {
+        $root = rtrim( wp_normalize_path( realpath( $theme[0] ) ?: $theme[0] ), '/' );
+        if ( $module_dir === $root ) {
+            return untrailingslashit( $theme[1] );
+        }
+        if ( 0 === strpos( $module_dir, $root . '/' ) ) {
+            $relative = substr( $module_dir, strlen( $root ) + 1 );
+            return untrailingslashit( $theme[1] ) . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $relative ) ) );
+        }
+    }
+    return '';
 }
 
 add_action( 'admin_enqueue_scripts', 'plnt_category_attrs_enqueue_assets' );
@@ -126,8 +160,23 @@ function plnt_category_attrs_enqueue_assets( string $hook ): void {
         return;
     }
 
+    $term_id = absint( $_GET['tag_ID'] ?? 0 );
+    if ( ! $term_id || ! plnt_category_attrs_is_plant( $term_id ) ) {
+        return;
+    }
+
+    $base_url = plnt_category_attrs_asset_base_url();
+    $js = __DIR__ . '/product-category-attributes.js';
+    $css = __DIR__ . '/product-category-attributes.css';
+    if ( '' === $base_url || ! is_readable( $js ) || ! is_readable( $css ) ) {
+        return;
+    }
+
     wp_enqueue_script( 'selectWoo' );
     wp_enqueue_style( 'woocommerce_admin_styles' );
+    wp_enqueue_style( 'select2' );
+    wp_enqueue_style( 'plnt-category-attributes', $base_url . '/product-category-attributes.css', array(), filemtime( $css ) );
+    wp_enqueue_script( 'plnt-category-attributes', $base_url . '/product-category-attributes.js', array( 'jquery', 'selectWoo' ), filemtime( $js ), true );
 }
 
 add_action( 'product_cat_edit_form_fields', 'plnt_category_attrs_render' );
@@ -158,15 +207,19 @@ function plnt_category_attrs_render( $term ): void {
 
         $data[ $taxonomy ] = array( 'label' => $label, 'values' => $values );
     }
+    $saved_brands = get_term_meta( $term->term_id, 'plnt_plant_category_brands', true );
+    $saved_brands = is_array( $saved_brands ) ? array_map( 'intval', $saved_brands ) : array();
+    $brands = taxonomy_exists( 'product_brand' ) ? get_terms( array( 'taxonomy' => 'product_brand', 'hide_empty' => false, 'orderby' => 'name' ) ) : array();
     $saved_tags = get_term_meta( $term->term_id, 'plnt_plant_category_tags', true );
     $saved_tags = is_array( $saved_tags ) ? array_map( 'intval', $saved_tags ) : array();
     $tags = get_terms( array( 'taxonomy' => 'product_tag', 'hide_empty' => false, 'orderby' => 'name' ) );
     ?>
+    <?php if ( ! is_wp_error( $tags ) ) : ?>
     <tr class="form-field">
         <th scope="row"><label for="plnt-category-tags">Метки товаров</label></th>
         <td>
             <input type="hidden" name="plnt_category_tags_present" value="1">
-            <select id="plnt-category-tags" name="plnt_category_tags[]" multiple style="width:100%;max-width:680px;">
+            <select id="plnt-category-tags" name="plnt_category_tags[]" multiple class="plnt-category-default-select">
                 <?php foreach ( is_wp_error( $tags ) ? array() : $tags as $tag ) : ?>
                     <option value="<?php echo (int) $tag->term_id; ?>" <?php selected( in_array( (int) $tag->term_id, $saved_tags, true ) ); ?>><?php echo esc_html( $tag->name ); ?></option>
                 <?php endforeach; ?>
@@ -174,6 +227,21 @@ function plnt_category_attrs_render( $term ): void {
             <p class="description">Метки подставляются при экспресс-создании нового товара из этой категории.</p>
         </td>
     </tr>
+    <?php endif; ?>
+    <?php if ( taxonomy_exists( 'product_brand' ) && ! is_wp_error( $brands ) ) : ?>
+    <tr class="form-field">
+        <th scope="row"><label for="plnt-category-brands">Бренды товаров</label></th>
+        <td>
+            <input type="hidden" name="plnt_category_brands_present" value="1">
+            <select id="plnt-category-brands" name="plnt_category_brands[]" multiple class="plnt-category-default-select">
+                <?php foreach ( $brands as $brand ) : ?>
+                    <option value="<?php echo (int) $brand->term_id; ?>" <?php selected( in_array( (int) $brand->term_id, $saved_brands, true ) ); ?>><?php echo esc_html( $brand->name ); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <p class="description">Бренды подставляются при экспресс-создании нового товара из этой категории.</p>
+        </td>
+    </tr>
+    <?php endif; ?>
     <tr class="form-field">
         <th scope="row"><label>Атрибуты товаров</label></th>
         <td>
@@ -182,114 +250,7 @@ function plnt_category_attrs_render( $term ): void {
             <p class="description">Добавьте атрибут и выберите одно или несколько значений. Выбранные значения можно убрать крестиком.</p>
             <?php wp_nonce_field( 'plnt_category_attrs_save', 'plnt_category_attrs_nonce' ); ?>
 
-            <script>
-            document.addEventListener('DOMContentLoaded', function () {
-                const attributes = <?php echo wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
-                const saved = <?php echo wp_json_encode( $saved, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
-                const defaultTaxonomies = <?php echo wp_json_encode( $default_taxonomies, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?>;
-                const container = document.getElementById('plnt-category-attributes');
-                const addButton = document.getElementById('plnt-category-attribute-add');
-                let nextIndex = 0;
-                if (window.jQuery && window.jQuery.fn.selectWoo) {
-                    window.jQuery('#plnt-category-tags').selectWoo({width: '100%', placeholder: 'Выберите метки', closeOnSelect: false});
-                }
-
-                const present = document.createElement('input');
-                present.type = 'hidden';
-                present.name = 'plnt_category_attrs_present';
-                present.value = '1';
-                container.appendChild(present);
-
-                function addOption(select, value, label, selected = false) {
-                    const option = new Option(label, value, false, selected);
-                    select.add(option);
-                }
-
-                function addRow(taxonomy = '', selectedIds = []) {
-                    const index = nextIndex++;
-                    const row = document.createElement('div');
-                    row.style.cssText = 'display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:14px;';
-
-                    const attrSelect = document.createElement('select');
-                    attrSelect.name = 'plnt_category_attr_taxonomy[' + index + ']';
-                    attrSelect.style.cssText = 'width:250px;max-width:100%;min-height:36px;';
-                    attrSelect.setAttribute('aria-label', 'Атрибут');
-                    addOption(attrSelect, '', 'Выберите атрибут');
-
-                    Object.entries(attributes).forEach(([key, item]) => {
-                        addOption(attrSelect, key, item.label);
-                    });
-
-                    const valueSelect = document.createElement('select');
-                    valueSelect.name = 'plnt_category_attr_term_ids[' + index + '][]';
-                    valueSelect.multiple = true;
-                    valueSelect.style.cssText = 'width:100%;min-width:250px;';
-                    valueSelect.setAttribute('aria-label', 'Значения атрибута');
-
-                    const valuesWrap = document.createElement('div');
-                    valuesWrap.style.cssText = 'flex:1 1 350px;min-width:250px;max-width:100%;';
-                    valuesWrap.appendChild(valueSelect);
-
-                    const remove = document.createElement('button');
-                    remove.type = 'button';
-                    remove.className = 'button-link-delete';
-                    remove.textContent = 'Удалить';
-                    remove.style.marginTop = '8px';
-                    remove.addEventListener('click', () => row.remove());
-
-                    function renderValues(selected) {
-                        const current = attributes[attrSelect.value];
-                        const selectedSet = new Set(selected.map(String));
-                        valueSelect.replaceChildren();
-
-                        (current ? current.values : []).forEach(item => {
-                            addOption(valueSelect, item.id, item.name, selectedSet.has(String(item.id)));
-                        });
-
-                        if (window.jQuery) {
-                            window.jQuery(valueSelect).trigger('change');
-                        }
-                    }
-
-                    attrSelect.addEventListener('change', () => renderValues([]));
-                    row.append(attrSelect, valuesWrap, remove);
-                    container.appendChild(row);
-                    attrSelect.value = taxonomy;
-                    renderValues(selectedIds);
-
-                    if (window.jQuery && window.jQuery.fn.selectWoo) {
-                        window.jQuery(valueSelect).selectWoo({
-                            width: '100%',
-                            placeholder: 'Выберите значения',
-                            closeOnSelect: false
-                        });
-                    }
-                }
-
-                // Старый формат хранения: одна строка на каждую пару атрибут/значение.
-                // Для интерфейса объединяем строки одного атрибута в мультиселект.
-                const grouped = new Map();
-
-                if (Array.isArray(saved)) {
-                    saved.forEach(item => {
-                        if (!item || !item.taxonomy || !item.term_id) return;
-                        if (!grouped.has(item.taxonomy)) grouped.set(item.taxonomy, []);
-                        grouped.get(item.taxonomy).push(String(item.term_id));
-                    });
-                }
-
-                // Предустановленные атрибуты показываем первыми, не дублируя сохранённые.
-                defaultTaxonomies.forEach(taxonomy => {
-                    if (!attributes[taxonomy]) return;
-                    addRow(taxonomy, grouped.get(taxonomy) || []);
-                    grouped.delete(taxonomy);
-                });
-                grouped.forEach((ids, taxonomy) => {
-                    if (attributes[taxonomy]) addRow(taxonomy, ids);
-                });
-                addButton.addEventListener('click', () => addRow());
-            });
-            </script>
+            <script type="application/json" id="plnt-category-attributes-data"><?php echo wp_json_encode( array( 'attributes' => (object) $data, 'saved' => array_values( $saved ), 'defaultTaxonomies' => $default_taxonomies ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?></script>
         </td>
     </tr>
     <?php
@@ -303,8 +264,7 @@ function plnt_category_attrs_save( int $term_id ): void {
     }
 
     if ( ! isset( $_POST['plnt_category_attrs_nonce'] )
-        || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['plnt_category_attrs_nonce'] ) ), 'plnt_category_attrs_save' )
-        || ! isset( $_POST['plnt_category_attrs_present'] ) ) {
+        || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['plnt_category_attrs_nonce'] ) ), 'plnt_category_attrs_save' ) ) {
         return;
     }
 
@@ -322,6 +282,22 @@ function plnt_category_attrs_save( int $term_id ): void {
         }
     }
 
+    // Отдельный признак присутствия поля защищает данные, если таксономия недоступна.
+    if ( taxonomy_exists( 'product_brand' ) && isset( $_POST['plnt_category_brands_present'] ) ) {
+        $brands = array();
+        foreach ( isset( $_POST['plnt_category_brands'] ) && is_array( $_POST['plnt_category_brands'] ) ? wp_unslash( $_POST['plnt_category_brands'] ) : array() as $raw_id ) {
+            $id = absint( $raw_id );
+            $brand = $id ? get_term( $id, 'product_brand' ) : null;
+            if ( $brand && ! is_wp_error( $brand ) ) { $brands[$id] = $id; }
+        }
+        if ( $brands ) {
+            update_term_meta( $term_id, 'plnt_plant_category_brands', array_values( $brands ) );
+        } else {
+            delete_term_meta( $term_id, 'plnt_plant_category_brands' );
+        }
+    }
+
+    if ( ! isset( $_POST['plnt_category_attrs_present'] ) ) { return; }
     $taxonomies = isset( $_POST['plnt_category_attr_taxonomy'] ) && is_array( $_POST['plnt_category_attr_taxonomy'] )
         ? wp_unslash( $_POST['plnt_category_attr_taxonomy'] ) : array();
     $terms_by_index = isset( $_POST['plnt_category_attr_term_ids'] ) && is_array( $_POST['plnt_category_attr_term_ids'] )

@@ -1,0 +1,10 @@
+/* Настройки меток, брендов и атрибутов в категориях комнатных растений. */
+.plnt-category-default-select { width: 100%; max-width: 680px; }
+#plnt-category-tags + .select2-container, #plnt-category-brands + .select2-container { max-width: 680px; }
+#plnt-category-attributes .plnt-category-attribute-row {
+    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-bottom: 14px;
+}
+#plnt-category-attributes .plnt-category-attribute-taxonomy { width: 250px; max-width: 100%; min-height: 36px; }
+#plnt-category-attributes .plnt-category-attribute-values-wrap { flex: 1 1 350px; min-width: 250px; max-width: 100%; }
+#plnt-category-attributes .plnt-category-attribute-values { width: 100%; min-width: 250px; }
+#plnt-category-attributes .plnt-category-attribute-remove { margin-top: 8px; }

@@ -67,13 +67,13 @@ function plnt_plant_links_enqueue_product_script( string $hook ): void {
         return;
     }
 
-    $script = 'assets/js/product-plant-autofill.js';
+    $script = 'includes/admin/product-plant-autofill/product-plant-autofill.js';
 
     wp_enqueue_script(
         'plnt-plant-links-product',
         get_template_directory_uri() . '/' . $script,
         array( 'jquery' ),
-        filemtime( get_template_directory() . '/' . $script ),
+        is_readable( __DIR__ . '/product-plant-autofill.js' ) ? filemtime( __DIR__ . '/product-plant-autofill.js' ) : null,
         true
     );
 }

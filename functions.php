@@ -49,12 +49,12 @@ if ( in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', g
 
 require get_template_directory() . '/includes/shop-manager.php';
 require get_template_directory() . '/includes/admin-fields.php';
-require get_template_directory() . '/includes/admin/opening-import.php';
-require get_template_directory() . '/includes/admin/cat-images.php';
-require get_template_directory() . '/includes/admin/tags-image.php';
+require get_template_directory() . '/includes/admin/accounting-tools/opening-import.php';
+require get_template_directory() . '/includes/admin/taxonomy-images/cat-images.php';
+require get_template_directory() . '/includes/admin/taxonomy-images/tags-image.php';
 require get_template_directory() . '/includes/admin/product-sale-tag.php';
-require get_template_directory() . '/includes/admin/admin-order-peresadka.php';
-require get_template_directory() . '/includes/admin/pa-tables-debug.php';
+require get_template_directory() . '/includes/admin/admin-order-peresadka/admin-order-peresadka.php';
+require get_template_directory() . '/includes/admin/accounting-tools/pa-tables-debug.php';
 
 
 /** Журнал изменений товаров */
@@ -70,16 +70,16 @@ require get_template_directory() . '/includes/signals/signals.php';
 
 /** Автоматизация работы с товарами */
 
-require get_template_directory() . '/includes/admin/product-category-attributes.php';
+require get_template_directory() . '/includes/admin/product-category-attributes/product-category-attributes.php';
 
-require get_template_directory() . '/includes/admin/product-cross-sells.php';
-require get_template_directory() . '/includes/admin/product-cross-sells-settings.php';
+require get_template_directory() . '/includes/admin/product-cross-sells/product-cross-sells.php';
+require get_template_directory() . '/includes/admin/product-cross-sells/product-cross-sells-settings.php';
 
-require get_template_directory() . '/includes/admin/product-up-sells.php';
-require get_template_directory() . '/includes/admin/product-upsells-settings.php';
+require get_template_directory() . '/includes/admin/product-up-sells/product-up-sells.php';
+require get_template_directory() . '/includes/admin/product-up-sells/product-upsells-settings.php';
 
-require get_template_directory() . '/includes/admin/product-plant-autofill.php';
-require get_template_directory() . '/includes/admin/product-express-create.php';
+require get_template_directory() . '/includes/admin/product-plant-autofill/product-plant-autofill.php';
+require get_template_directory() . '/includes/admin/product-express-create/product-express-create.php';
 
 
 /** Платёжные интеграции */
