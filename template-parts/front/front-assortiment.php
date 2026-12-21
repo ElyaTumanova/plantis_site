@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Получаем массив поля assort
-$assort = get_field( 'assort' );
+$assort = get_field( 'assort', 'option' );
 
 if ( ! empty( $assort ) && is_array( $assort ) ) :
 

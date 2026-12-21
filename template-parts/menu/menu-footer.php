@@ -2,7 +2,6 @@
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly
 }
-$logo = carbon_get_theme_option('logo');
 ?>
 <div class="footer__nav-wrap">
   <a class="menu__item menu__item--accent" href="<?php echo site_url()?>/product-category/komnatnye-rasteniya/">Растения</a>

@@ -96,7 +96,9 @@ function plnt_get_delivery_interval_markups() {
     return $markups;
 }
 
-function plnt_validate_delivery_interval( $value ) {
-    $interval = is_string( $value ) ? sanitize_text_field( $value ) : '';
-    return array_key_exists( $interval, plnt_get_delivery_interval_markups() ) ? $interval : '';
+// Нормализация индивидуального интервала (в пределах одного дня).
+function plnt_normalize_custom_delivery_interval($value) {
+    if (!is_string($value) || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)\s*[-–—]\s*([01]\d|2[0-3]):([0-5]\d)$/uD', trim($value), $m)) return '';
+    if ((int)$m[1]*60+(int)$m[2] >= (int)$m[3]*60+(int)$m[4]) return '';
+    return "$m[1]:$m[2] - $m[3]:$m[4]";
 }

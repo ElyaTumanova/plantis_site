@@ -777,9 +777,9 @@
     overflow: hidden;
 }
 
-
-#delivery_dates_field .woocommerce-input-wrapper {
-  gap: 4px;
+.delivery_dates label[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 #delivery_dates_field .woocommerce-input-wrapper label,
@@ -815,6 +815,7 @@
   font-size: 12px;
   opacity: 75%;
   text-align: center;
+  white-space: nowrap;
 }
 
 #delivery_dates_field .woocommerce-input-wrapper input[type=radio]:checked + label span {
@@ -1200,6 +1201,14 @@ label.list-view {
 .checkout__free-delivery-text span{
    font-weight:700;
    font-size: 20px;
+}
+
+.checkout__comment[hidden] {
+  display: none !important;
+}
+
+.checkout__comment .checkout__text [data-comment-value] {
+  font: inherit;
 }
 
 /*gift card*/

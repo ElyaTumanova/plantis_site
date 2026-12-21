@@ -22,21 +22,11 @@ $large_markup_delivery_out_mkad = plnt_delivery_option('large_markup_delivery_ou
 $urgent_markup_delivery = plnt_delivery_option('urgent_markup_delivery');
 $urgent_markup_delivery_large = plnt_delivery_option('urgent_markup_delivery_large');
 
-$min_free_delivery = plnt_delivery_option('min_free_delivery');
-
-$isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff') == '1';
 ?>
 
 <div class="delivery-info">
     <h2 class="delivery_table__header">Доставка и самовывоз</h2>
     <div class="delivery_table">
-        <?php if($min_free_delivery) { 
-            echo '
-                <div class="delivery_table__row">
-                    <div>При заказе от '.$min_free_delivery.'₽</div>
-                    <div>бесплатно</div>
-                </div>
-            ';}?>	
         <div class="delivery_table__row">
             <div>В пределах МКАД</div>
             <div>от <?php echo $in_mkad?>₽</div>
@@ -47,19 +37,11 @@ $isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff') == '1'
         </div>
         <div class="delivery_table__row">
             <div>В пределах МКАД в день заказа</div>
-            <?php if($isUrgentCourierTariff):?>
-              <div>по тарифу грузоперевозчика</div>
-            <?php else:?>
-              <div>от <?php echo floatval(str_replace(' ', '', $in_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery))?>₽</div>
-            <?php endif; ?>
+            <div>от <?php echo floatval(str_replace(' ', '', $in_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery))?>₽</div>
         </div>
         <div class="delivery_table__row">
             <div>За пределы МКАД (до 5км) в день заказа</div>
-            <?php if($isUrgentCourierTariff):?>
-              <div>по тарифу грузоперевозчика</div>
-            <?php else:?>
-              <div>от <?php echo floatval(str_replace(' ', '', $out_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery))?>₽</div>
-             <?php endif; ?>
+            <div>от <?php echo floatval(str_replace(' ', '', $out_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery))?>₽</div>
         </div>
         <div class="delivery_table__row">
             <div>За пределы МКАД (от 5км)</div>
@@ -78,4 +60,5 @@ $isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff') == '1'
             <div>бесплатно</div>
         </div>
     </div>
+    <p>В отдельные даты условия доставки и самовывоза могут отличаться. Актуальные условия отображаются при оформлении заказа.</p>
 </div>

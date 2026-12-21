@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 
 // 1. Получаем данные из ACF поля 'popular_cats'
-$popular_cats_acf = get_field('popular_cats');
+$popular_cats_acf = get_field( 'popular_cats', 'option' );
 $popular_cats = [];
 
 // Маппинг ключей из ACF в системные таксономии WooCommerce

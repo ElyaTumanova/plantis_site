@@ -4,11 +4,40 @@ if (!defined('ABSPATH')) exit;
 
 add_action('admin_menu', 'plnt_opening_import_register');
 add_action('admin_init', 'plnt_opening_import_legacy_url');
+add_action('admin_enqueue_scripts', 'plnt_opening_import_enqueue_assets');
 
 function plnt_opening_import_register(): void {
     if (!current_user_can('manage_options') || !current_user_can('manage_woocommerce')) return;
     $hook = add_submenu_page('admin.php', 'Начальные остатки', 'Начальные остатки', 'manage_woocommerce', 'plnt-opening-import', 'plnt_opening_import_render');
-    if ($hook) add_action('load-' . $hook, 'plnt_opening_import_page');
+    if ($hook) {
+        $GLOBALS['plnt_opening_import_page_hook'] = $hook;
+        add_action('load-' . $hook, 'plnt_opening_import_page');
+    }
+}
+
+function plnt_opening_import_enqueue_assets(string $hook): void {
+    if ($hook !== ($GLOBALS['plnt_opening_import_page_hook'] ?? '')) return;
+    if (!current_user_can('manage_options') || !current_user_can('manage_woocommerce')) return;
+
+    $view = $GLOBALS['plnt_opening_import_view'] ?? null;
+    if (!$view || !is_array($view['rows']) || !array_filter($view['rows'], static function($r){return !$r['error'];})) return;
+
+    $script = __DIR__ . '/opening-import.js';
+    if (!is_readable($script)) return;
+
+    wp_enqueue_script(
+        'plnt-opening-import',
+        get_template_directory_uri() . '/includes/admin/accounting-tools/opening-import.js',
+        [],
+        filemtime($script),
+        true
+    );
+    wp_localize_script('plnt-opening-import', 'plntOpeningImport', [
+        'url' => $view['url'],
+        'nonce' => wp_create_nonce($view['nonce_action']),
+        'token' => $view['token'],
+        'total' => count($view['rows']),
+    ]);
 }
 
 function plnt_opening_import_legacy_url(): void {
@@ -176,8 +205,7 @@ function plnt_opening_import_render(): void {
         echo '</tbody></table>';
         if ($valid) {
             echo '<p><button type="button" class="button button-primary" id="plnt-oi-write">Записать начальные остатки</button> <span id="plnt-oi-progress"></span></p>';
-            $config = wp_json_encode(['url'=>$url,'nonce'=>wp_create_nonce($nonce_action),'token'=>$token,'total'=>count($rows)], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
-            echo '<script>(function(){const c=' . $config . '; const b=document.getElementById("plnt-oi-write"),p=document.getElementById("plnt-oi-progress"); b.addEventListener("click",async function(){if(!confirm("Записать начальные остатки? Существующие начальные остатки будут заменены, остальные движения сохранятся."))return;b.disabled=true;let offset=0,ok=0,fail=0;try{while(offset<c.total){const body=new URLSearchParams({plnt_action:"write",_wpnonce:c.nonce,token:c.token,offset:String(offset)});const res=await fetch(c.url,{method:"POST",credentials:"same-origin",body});const j=await res.json();if(!j.success)throw Error(j.data?.message||"Ошибка записи");for(const r of j.data.rows){document.getElementById("plnt-oi-"+r.index).textContent=r.message;r.ok?ok++:fail++;}offset=j.data.next;p.textContent="Обработано "+offset+" / "+c.total+"; записано: "+ok+"; ошибок: "+fail;if(j.data.done)break;}p.textContent+=". Завершено.";}catch(e){p.textContent+=". Остановлено: "+e.message+". Сформируйте новый отчёт; существующие начальные остатки будут обновлены.";}});})();</script>';
+
         }
     }
     echo '</div>';

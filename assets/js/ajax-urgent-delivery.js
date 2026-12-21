@@ -1,531 +1,409 @@
 const DELIVERY = window.PLNT_Delivery_Data || {};
-const disableUrgentDelivery = DELIVERY.disableUrgentDelivery === true || DELIVERY.disableUrgentDelivery === '1' || DELIVERY.disableUrgentDelivery === 1;
-const disableUrgentLargeDelivery = DELIVERY.disableUrgentLargeDelivery === true || DELIVERY.disableUrgentLargeDelivery === '1' || DELIVERY.disableUrgentLargeDelivery === 1;
-const isLargeDelivery = DELIVERY.isLargeDelivery === true || DELIVERY.isLargeDelivery === '1' || DELIVERY.isLargeDelivery === 1;
 
-let isUrgent;
-let isHoliday; //скрываем подние интервалы доставки
-let isExpensive; //увеличиваем стоимость доставки
-// let holidays = []
-// let notWorking = []
-
-let holidays = []; //format dd.mm - дни для сокращенного интервала
-let notWorking = [] //format dd.mm - дни для отсутсвия доставки 
-let notWorkingAllowPickup = false;
-let expensiveDays = ['06.03', '07.03', '08.03'] //format dd.mm - дни для дорогой доставки 
-let deliveryDatesInfo = [];
-let deliveryIntervalsInfo = []
-let shippingMethodValues = [];
 let checkedShippingMethod = '';
 let checkedDate = '';
 let checkedInterval = '';
-let today;
-let urgentTariffDate; // после 20:00 срочный тариф действует на завтра
-let isUrgentCourierTariff = DELIVERY.isUrgentCourierTariff == '1';
-let isSmallHolidayTariffOn = DELIVERY.isSmallHolidayTariffOn == '1';
-let deliveryExpensiveDayMarkup = DELIVERY.deliveryExpensiveDayMarkup;
-console.debug('isUrgentCourierTariff ',isUrgentCourierTariff);
-console.debug('isSmallHolidayTariffOn ',isSmallHolidayTariffOn);
-console.debug('deliveryExpensiveDayMarkup ',deliveryExpensiveDayMarkup);
+const deliveryContext = DELIVERY.deliveryContext || {};
+const deliveryDefaults = deliveryContext.defaults || {};
+const deliveryDateSettings = deliveryContext.dates || {};
+let lastRequested = '';
+const tomorrow = deliveryContext.tomorrow || '';
 
-let deliveryInterval = document.querySelector('#additional_delivery_interval_field');
-let addressFields = document.querySelector('#billing_address_1_field');
-let additionalAddress = document.querySelector('.additional-address-field');
-let innField = document.querySelector('#additional_inn');
-let checkoutForm = document.querySelector('form[name="checkout"]');
-let deliveryDates = document.querySelector('.delivery_wrap');
-// let deliveryDates = document.querySelector('.delivery_dates');
-let deliveryDatesInput = document.querySelectorAll('.delivery_dates input');
-let deliveryDatesLables = document.querySelectorAll('.delivery_dates .woocommerce-input-wrapper label');
-let deliveryIntervalInput = document.querySelectorAll('input[name=additional_delivery_interval]');
-let deliveryIntervalLabels = document.querySelectorAll('#additional_delivery_interval_field .woocommerce-input-wrapper label');
+const checkoutForm = document.querySelector('form[name="checkout"]');
+let deliveryDates, deliveryDatesInput, deliveryDatesLables;
+let deliveryInterval, deliveryIntervalInput, deliveryIntervalLabels;
 
-
-function isTodayDeliveryDisabled() {
-  // Самовывоз не ограничиваем
-  if (getCheckedShippingMethod() === DELIVERY.localPickupId) {
-    return false;
-  }
-
-  // Общий запрет срочной доставки
-  if (disableUrgentDelivery) {
-    return true;
-  }
-
-  // Отдельный запрет для крупногабаритных заказов
-  return isLargeDelivery && disableUrgentLargeDelivery;
-}
-
-function selectDefaultDeliveryDate() {
-  const dates = Array.from(deliveryDatesInput);
-  // Даты в PHP формируются по московскому времени.
-  const tomorrow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Moscow' }));
-  tomorrow.setDate(tomorrow.getDate() + 1);
-
-  const tomorrowValue =
-    `${String(tomorrow.getDate()).padStart(2, '0')}.` +
-    `${String(tomorrow.getMonth() + 1).padStart(2, '0')}`;
-
-  const preferred = dates.find(input =>
-    input.value === tomorrowValue && !input.disabled
-  );
-
-  const fallback = dates.find(input => !input.disabled);
-
-  const selected = preferred || fallback;
-
-  dates.forEach(input => {
-    input.checked = input === selected;
-  });
-}
-
-function applyUrgentDeliveryRestrictions() {
-  const disabled = isTodayDeliveryDisabled();
-
-  deliveryDatesInput.forEach(input => {
-    if (input.value !== today) return;
-
-    const shouldDisable = disabled || (
-      notWorking.includes(input.value) &&
-      !(notWorkingAllowPickup && getCheckedShippingMethod() == DELIVERY.localPickupId)
-    );
-    input.disabled = shouldDisable;
-
-    const label = Array.from(deliveryDatesLables)
-      .find(el => el.htmlFor === input.id);
-
-    if (label) {
-      label.classList.toggle('d-none', shouldDisable);
-    }
-
-    if (shouldDisable) {
-      input.checked = false;
-    }
-  });
-}
-
-//определяем параметры оформления заказа, влияющие на стоимость доставки и вызываем аякс, отрисовываем поля дат и интервалов доставки
-function getOrderParametrs(event) {
-  console.debug(event);
-  if(event && event.target.className == "shipping_method") {
-     checkedShippingMethod = event.target.value
-  } else {
-    checkedShippingMethod = getCheckedShippingMethod();
-  }
-  console.debug('checkedShippingMethod ',checkedShippingMethod);
-  if(notWorkingAllowPickup) {disableNotWorkingDays(checkedShippingMethod)}
-  applyUrgentDeliveryRestrictions();
-  if (!getCheckedDate() && !(DELIVERY.isBackorder || DELIVERY.isTreezBackorders)) {
-    selectDefaultDeliveryDate();
-  }
-  
-  checkedDate = getCheckedDate();
-  console.debug('checkedDate ', checkedDate)
-  
-  if(checkedDate && checkedDate == urgentTariffDate) {
-    isUrgent = '1';
-  } else {
-    isUrgent = '0';
-  }
-
-   if(expensiveDays && deliveryExpensiveDayMarkup && expensiveDays.includes(checkedDate)) {
-    isExpensive = 1
-  } else { isExpensive = 0}
-  
-  hideCheckoutFields(event);
-  
-  if (deliveryInterval && !deliveryInterval.classList.contains('d-none')) checkHoliday(checkedDate);
-  // определеяем checkedInterval после hideCheckoutFields, так как там идет сбрас выбранного интервала и после checkHoliday, так как идет выбор доступного интервала
-  checkedInterval = getCheckedInterval();
-  console.debug('checkedInterval ', checkedInterval)
-  console.debug('isUrgent ', isUrgent);
-  console.debug('isExpensive', isExpensive);
-  
-  renderDeliveryDates(checkedShippingMethod);
-  renderDeliveryIntervals(checkedShippingMethod);
-
-  if(!event || event.target.className == "shipping_method" || 
-    event.target.name == "delivery_dates" || 
-    event.target.name == "additional_delivery_interval" ||
-    notWorking.length > 0 ||  holidays.length > 0)
-    //|| event.target == document
-   {
-      console.debug('нужен пересчет')
-      ajaxGetUrgent();
-    } 
-    else {
-      console.debug('не нужен пересчет')
-    }
+function refreshDeliveryElements() {
+  deliveryDates = document.querySelector('.delivery_wrap');
+  deliveryDatesInput = Array.from(document.querySelectorAll('.delivery_dates input'));
+  deliveryDatesLables = Array.from(document.querySelectorAll('.delivery_dates .woocommerce-input-wrapper label'));
+  deliveryInterval = document.querySelector('#additional_delivery_interval_field');
+  deliveryIntervalInput = Array.from(document.querySelectorAll('input[name="additional_delivery_interval"]'));
+  deliveryIntervalLabels = Array.from(document.querySelectorAll('#additional_delivery_interval_field .woocommerce-input-wrapper label'));
 }
 
 function getCheckedShippingMethod() {
-  const checkedShippingMethodInput = document.querySelector('.woocommerce-shipping-methods input:checked');
-
-  return checkedShippingMethodInput ? checkedShippingMethodInput.value : '';
+  const input = document.querySelector('.woocommerce-shipping-methods input:checked') ||
+    document.querySelector('.woocommerce-shipping-methods input[type="hidden"]');
+  return input?.value || '';
 }
 
-function getCheckedDate (){
- let checkedDateInput = Array.from(deliveryDatesInput).find((el)=>el.checked == true); 
- if(checkedDateInput) {
-   console.debug('checkedDate ',checkedDateInput.value)
-   return checkedDateInput.value;
- } else {
-  return ''
- }
+function getCheckedDate() {
+  return deliveryDatesInput.find(input => input.checked && !input.disabled)?.value || '';
 }
 
-function getCheckedInterval (){
- if (!deliveryInterval || deliveryInterval.classList.contains('d-none')) return '';
- let checkedIntervalInput = Array.from(deliveryIntervalInput).find((el)=>el.checked == true); 
- if(checkedIntervalInput) {
-   return checkedIntervalInput.value;
- } else {
-  return ''
- }
+function getCheckedInterval() {
+  if (!deliveryInterval || deliveryInterval.classList.contains('d-none')) return '';
+  return deliveryIntervalInput.find(input => input.checked && !input.disabled)?.value || '';
 }
 
-//функция отрисовывает поля дат доставки с добавлением стоимости доставки
-function renderDeliveryDates(shippingValue) {
-  deliveryDatesInfo.forEach((info) => {
-    //вычисляем надбавку по конкретной дате
-    let thisDayExpensiveMarkup = 0;
-    if(expensiveDays && deliveryExpensiveDayMarkup) {
-      if(expensiveDays.includes(info.text)) {thisDayExpensiveMarkup = deliveryExpensiveDayMarkup}
+function isMkadMethod(method) {
+  return method === DELIVERY.deliveryInMKAD || method === DELIVERY.deliveryOutMKAD;
+}
+
+function getDeliveryConditions(date) {
+  const overrides = deliveryDateSettings[date] || {};
+  return {
+    ...deliveryDefaults,
+    ...overrides,
+    intervalMarkups: {
+      ...deliveryDefaults.intervalMarkups,
+      ...overrides.intervalMarkups
     }
-    info.label.innerHTML=`${info.text}`;
-    let priceEl = document.createElement('span');
-    info.label.appendChild(priceEl);
-      if(shippingValue == DELIVERY.deliveryInMKAD) {
-        priceEl.innerHTML = info.for == `delivery_dates_${urgentTariffDate}` ? `${Number(DELIVERY.deliveryCostInMkad) + Number(DELIVERY.deliveryUrgMarkup) + Number(DELIVERY.deliveryMarkupInMkad) + Number(thisDayExpensiveMarkup)}₽` : `${Number(DELIVERY.deliveryCostInMkad) + Number(DELIVERY.deliveryMarkupInMkad) + Number(thisDayExpensiveMarkup)}₽` ;
-      }
-      if(shippingValue == DELIVERY.deliveryOutMKAD) {
-        priceEl.innerHTML = info.for == `delivery_dates_${urgentTariffDate}` ? `${Number(DELIVERY.deliveryCostOutMkad) + Number(DELIVERY.deliveryUrgMarkup) + Number(DELIVERY.deliveryMarkupOutMkad) + Number(thisDayExpensiveMarkup)}₽` : `${Number(DELIVERY.deliveryCostOutMkad) + Number(DELIVERY.deliveryMarkupOutMkad) + Number(thisDayExpensiveMarkup)}₽` ;
-      }
-
-      //если isUrgentCourierTariff и/или isSmallHolidayTariffOn - все перезатираем и делаем по тарифу КС
-      if ((shippingValue == DELIVERY.deliveryInMKAD || shippingValue == DELIVERY.deliveryOutMKAD) && isUrgentCourierTariff) {
-          if (info.for == `delivery_dates_${urgentTariffDate}`) {
-              priceEl.innerHTML = 'по тарифу КС';
-          }
-      }
-      if ((shippingValue == DELIVERY.deliveryInMKAD || shippingValue == DELIVERY.deliveryOutMKAD) && isSmallHolidayTariffOn) {
-          if (info.for != `delivery_dates_${urgentTariffDate}`) {
-              priceEl.innerHTML = 'по тарифу КС';
-          }
-      }
-  })
+  };
 }
 
-//функция отрисовывает поля интервалов доставки с добавлением стоимости доставки
-function renderDeliveryIntervals(shippingValue) {
-  const showMarkup = (shippingValue === DELIVERY.deliveryInMKAD ||
-    shippingValue === DELIVERY.deliveryOutMKAD) && !isSmallHolidayTariffOn;
+function dateFieldsVisible() {
+  return !deliveryContext.hasBackorder && checkedShippingMethod !== DELIVERY.deliveryPochtaId;
+}
 
-  deliveryIntervalsInfo.forEach(({ label, value }) => {
-    label.querySelector('.delivery-interval-markup')?.remove();
-    if (!showMarkup) return;
+function selectDefaultDeliveryDate() {
+  const selected = deliveryDatesInput.find(input => input.value === tomorrow && !input.disabled) ||
+    deliveryDatesInput.find(input => !input.disabled);
+  deliveryDatesInput.forEach(input => { input.checked = input === selected; });
+}
 
-    const markup = isUrgent === '1' ? 0 : (DELIVERY.deliveryIntervalMarkups?.[value] ?? 0);
-    const price = document.createElement('span');
-    price.className = 'delivery-interval-markup';
-    price.textContent = `+${markup}₽`;
-    label.appendChild(price);
+function applyDateRestrictions() {
+  const pickup = checkedShippingMethod === DELIVERY.localPickupId;
+  deliveryDatesInput.forEach(input => {
+    const conditions = getDeliveryConditions(input.value);
+    const unavailable = pickup ? conditions.pickupBlocked : conditions.deliveryBlocked;
+    input.disabled = !!unavailable;
+    if (unavailable) input.checked = false;
+    const label = deliveryDatesLables.find(el => el.htmlFor === input.id);
+    if (label) {
+      label.classList.remove('d-none');
+      label.setAttribute('aria-disabled', String(!!unavailable));
+    }
   });
-}
-
-//аякс запрос
-function ajaxGetUrgent() {
-  console.debug('hi ajaxGetUrgent');
-  console.debug('isUrgent ajax', isUrgent);
-  console.debug('isExpensive ajax', isExpensive);
-
-  const data = new URLSearchParams();
-  data.append('action', 'get_urgent_shipping');
-  data.append('isUrgent', isUrgent);
-  data.append('additional_delivery_interval', checkedInterval);
-  data.append('isExpensive', isExpensive);
-
-  fetch('/wp-admin/admin-ajax.php', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded'
-    },
-    body: data
-  })
-  .then(response => {
-    if (!response.ok) {
-      throw new Error(`HTTP error! Status: ${response.status}`);
-    }
-    return response.json();
-  })
-  .then(result => {
-    console.debug('✅ AJAX success:', result);
-    if (result.success) {
-      document.body.dispatchEvent(new Event('update_checkout'));
-    }
-  })
-  .catch(error => {
-    console.error('❌ AJAX error:', error);
-  })
-  .finally(() => {
-    console.debug('⚙️ AJAX complete');
-  });
-}
-
-//определяем начальное состояние при загрузке формы
-function setInitalState() {
-  const baseDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Moscow' }));
-  const hour = baseDate.getHours();
-
-
-  today = `${String(baseDate.getDate()).padStart(2, '0')}.${String(baseDate.getMonth() + 1).padStart(2, '0')}`;
-
-  const tariffDate = new Date(baseDate);
-  if (hour >= 20) tariffDate.setDate(tariffDate.getDate() + 1);
-  urgentTariffDate = `${String(tariffDate.getDate()).padStart(2, '0')}.${String(tariffDate.getMonth() + 1).padStart(2, '0')}`;
-
-  if(expensiveDays && deliveryExpensiveDayMarkup && expensiveDays.includes(today)) {
-    isExpensive = 1
-  } else { isExpensive = 0}
-
-  console.debug('today ', today);
-  console.debug('this month ', baseDate.getMonth() + 1);
-  console.debug('this day ', new Date().getDate());
- 
-  if (deliveryIntervalInput[0]) deliveryIntervalInput[0].checked = true;
-
-  if (notWorking.length > 0) {
-    disableNotWorkingDays();
+  const visible = dateFieldsVisible();
+  deliveryDates?.classList.toggle('d-none', !visible);
+  if (!visible) {
+    deliveryDatesInput.forEach(input => { input.checked = false; });
+  } else if (!getCheckedDate()) {
+    selectDefaultDeliveryDate();
   }
-
-  applyUrgentDeliveryRestrictions();
-  selectDefaultDeliveryDate();
-
-  isUrgent = getCheckedDate() === urgentTariffDate ? '1' : '0';
-}
-
-//функция собирает исходные значения полей дат и интервалов доставки, чтобы потом пересивовать их
-function getDatesIntervalsInfo() {
-  deliveryDatesLables.forEach((label) => {
-    let dateInfo = {
-      label: label,
-      for: label.htmlFor,
-      text: label.textContent};
-    deliveryDatesInfo.push(dateInfo);
-  });
-
-  collectDeliveryIntervalsInfo();
-}
-
-function collectDeliveryIntervalsInfo() {
-  deliveryIntervalsInfo = [];
-  deliveryIntervalLabels.forEach(label => {
-    const input = Array.from(deliveryIntervalInput).find(option => option.id === label.htmlFor);
-    if (input) deliveryIntervalsInfo.push({ label, value: input.value });
-  });
-}
-
-function checkHoliday(date) {
-  if (holidays) {
-    if (holidays.includes(date)) {
-      isHoliday = '1'
-      deliveryIntervalInput.forEach(el =>{
-          if(el.defaultValue !== '11:00 - 16:00') {
-              el.classList.add('d-none');
-            } else {
-              el.checked = true
-              console.log(el)
-            }
-      })
-      deliveryIntervalLabels.forEach(el =>{
-          if(el.htmlFor !== 'additional_delivery_interval_11:00 - 16:00') {
-              el.classList.add('d-none');
-          }
-      })
+  if (deliveryDates) {
+    let notice = deliveryDates.querySelector('.delivery-dates-unavailable');
+    if (visible && !getCheckedDate()) {
+      if (!notice) {
+        notice = document.createElement('p');
+        notice.className = 'delivery-dates-unavailable checkout__text';
+        deliveryDates.appendChild(notice);
+      }
+      notice.textContent = 'Нет доступных дат. Выберите другой способ доставки или свяжитесь с нами.';
     } else {
-      isHoliday = '0'
-      deliveryIntervalInput.forEach(el =>{
-          el.classList.remove('d-none');
-      })
-      deliveryIntervalLabels.forEach(el =>{
-          el.classList.remove('d-none');
-      })
-    };
+      notice?.remove();
+    }
   }
-
-  console.log('isHoliday ', isHoliday)
-
 }
 
-function hideInterval() {
-  deliveryInterval.classList.add('d-none');
-  deliveryIntervalInput.forEach((input)=>{
-      input.checked = false;
-  })
-  // console.debug(deliveryIntervalInput)
-}
-
-function showInterval() {
-  deliveryInterval.classList.remove('d-none');
-  if (!getCheckedInterval()) {
-      if (deliveryIntervalInput[0]) deliveryIntervalInput[0].checked = true;
-  }
+// Даты могут обновиться при AJAX-запросе, даже если исходная разметка интервалов не заменена.
+function ensureDeliveryIntervalOptions() {
+  const wrapper = deliveryInterval?.querySelector('.woocommerce-input-wrapper');
+  if (!wrapper) return;
+  const values = new Set(deliveryDefaults.intervals || []);
+  Object.values(deliveryDateSettings).forEach(rule => (rule.intervals || []).forEach(value => values.add(value)));
+  values.forEach(value => {
+    if (deliveryIntervalInput.some(input => input.value === value)) return;
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'additional_delivery_interval';
+    input.value = value;
+    input.id = `additional_delivery_interval_custom_${value.replace(/[^0-9]/g, '')}`;
+    input.className = deliveryIntervalInput[0]?.className || 'input-radio';
+    input.classList.remove('d-none');
+    const label = document.createElement('label');
+    label.htmlFor = input.id;
+    label.className = deliveryIntervalLabels[0]?.className || 'radio';
+    label.classList.remove('d-none');
+    label.textContent = value;
+    wrapper.append(input, label);
+    deliveryIntervalInput.push(input);
+    deliveryIntervalLabels.push(label);
+  });
 }
 
 function updateDeliveryIntervalVisibility() {
   if (!deliveryInterval) return;
-
-  if (DELIVERY.isBackorder || DELIVERY.isTreezBackorders ||
-      checkedShippingMethod === DELIVERY.localPickupId ||
-      checkedShippingMethod === DELIVERY.deliveryPochtaId || isUrgent === '1') {
-    hideInterval();
-  } else {
-    showInterval();
+  const conditions = getDeliveryConditions(checkedDate);
+  const visible = !!checkedDate && dateFieldsVisible() && checkedShippingMethod !== DELIVERY.localPickupId && !conditions.urgent;
+  deliveryInterval.classList.toggle('d-none', !visible);
+  deliveryIntervalInput.forEach(input => {
+    const allowed = visible && (conditions.intervals || []).includes(input.value);
+    input.disabled = !allowed;
+    input.classList.toggle('d-none', visible && !allowed);
+    if (!allowed) input.checked = false;
+    const label = deliveryIntervalLabels.find(el => el.htmlFor === input.id);
+    label?.classList.toggle('d-none', visible && !allowed);
+  });
+  if (visible && !getCheckedInterval()) {
+    const first = deliveryIntervalInput.find(input => !input.disabled);
+    if (first) first.checked = true;
   }
 }
 
-function hideCheckoutFields(event){
-  console.log('hi hideCheckoutFields');
-  updateDeliveryIntervalVisibility();
+function renderDeliveryDates(shippingValue) {
+  deliveryDatesLables.forEach(label => {
+    const input = deliveryDatesInput.find(el => el.id === label.htmlFor);
+    if (!input) return;
+    // Не дублируем стоимость при повторной отрисовке фрагментов.
+    label.querySelector('.delivery-date-price')?.remove();
+    // Сохраняем исходную разметку даты и добавляем стоимость отдельным элементом.
+    if (!isMkadMethod(shippingValue)) return;
+    const conditions = getDeliveryConditions(input.value);
+    const inMkad = shippingValue === DELIVERY.deliveryInMKAD;
+    const amount = inMkad ? conditions.priceInMkad : conditions.priceOutMkad;
+    if (!conditions.courier && amount == null) return;
+    const price = document.createElement('span');
+    price.className = 'delivery-date-price';
+    price.textContent = conditions.courier ? 'по тарифу КС' : `${amount}₽`;
+    label.appendChild(price);
+  });
+}
 
-  //for delivery dates
-  if (deliveryDates) {
-    if (
-      DELIVERY.isBackorder ||
-      DELIVERY.isTreezBackorders ||
-      checkedShippingMethod == DELIVERY.deliveryPochtaId
-    ) {
-      deliveryDates.classList.add('d-none');
+function renderDeliveryIntervals(shippingValue) {
+  const conditions = getDeliveryConditions(checkedDate);
+  deliveryIntervalLabels.forEach(label => {
+    label.querySelector('.delivery-interval-markup')?.remove();
+    const input = deliveryIntervalInput.find(el => el.id === label.htmlFor);
+    if (!input || input.disabled || !isMkadMethod(shippingValue) || conditions.courier) return;
+    const price = document.createElement('span');
+    price.className = 'delivery-interval-markup';
+    price.textContent = `+${conditions.intervalMarkups?.[input.value] ?? 0}₽`;
+    label.appendChild(price);
+  });
+}
 
-      deliveryDatesInput.forEach((input) => {
-        input.checked = false;
-      });
+function hideCheckoutFields() {
+  const pickup = checkedShippingMethod === DELIVERY.localPickupId;
+  document.querySelector('#billing_address_1_field')?.classList.toggle('d-none', pickup);
+  document.querySelector('.additional-address-field')?.classList.toggle('d-none', pickup);
+  const inn = document.querySelector('#additional_inn');
+  if (inn) {
+    const cheque = document.querySelector('input[name="payment_method"]:checked')?.value === 'cheque';
+    inn.classList.toggle('d-none', !cheque);
+    if (!cheque) inn.value = '';
+  }
+}
+
+let deliveryCommentState = null;
+let deliveryCommentAnimation = null;
+
+function refreshDeliveryCommentState() {
+  const node = document.querySelector('#plnt-delivery-comment-state');
+  if (!node) return;
+  try {
+    deliveryCommentState = { ...deliveryCommentState, ...JSON.parse(node.dataset.state) };
+  } catch (error) {
+    // При отсутствии корректного состояния оставляем текущий комментарий.
+  }
+}
+
+function getDeliveryCommentKeys() {
+  if (!deliveryCommentState?.enabled || !checkedShippingMethod) return [];
+  const { hour, threshold } = deliveryCommentState;
+  const conditions = getDeliveryConditions(checkedDate);
+  const keys = [];
+  if (isMkadMethod(checkedShippingMethod)) {
+    if (conditions.urgent) {
+      if (conditions.courier) keys.push('urgent-courier');
+      if (hour < 18) keys.push('urgent');
+      if (hour >= 20) keys.push('late');
     } else {
-      deliveryDates.classList.remove('d-none');
-
-      // Если дата не выбрана, выбираем доступную
-      if (!getCheckedDate()) {
-        selectDefaultDeliveryDate();
-      }
+      if (conditions.courier) keys.push('date-courier');
+      keys.push(hour < 20 ? 'normal' : 'late');
     }
+    if (!conditions.courier && threshold > 0) keys.push('small-order');
+  } else if (checkedShippingMethod === DELIVERY.deliveryLongId) {
+    keys.push('long-distance');
+  } else if (checkedShippingMethod === DELIVERY.deliveryPochtaId) {
+    keys.push('post');
+  } else if (checkedShippingMethod === DELIVERY.localPickupId) {
+    keys.push('pickup');
+  } else if (checkedShippingMethod === DELIVERY.deliveryCourierId) {
+    keys.push('courier');
   }
-
-  //for address 
-  if (checkedShippingMethod == DELIVERY.localPickupId) {
-      if (addressFields) {addressFields.classList.add('d-none');}
-      if (additionalAddress) {additionalAddress.classList.add('d-none');}
-  } else {
-      if (addressFields) {addressFields.classList.remove('d-none');}
-      if (additionalAddress) {additionalAddress.classList.remove('d-none');}
-  }
-  
-  // for INN
-  if (innField) {
-      console.debug(document.querySelector('.wc_payment_methods input[name="payment_method"]:checked').value);
-      if(event && event.target.id == "payment_method_cheque") {
-          innField.classList.remove('d-none');
-      } else {
-          if(event.target.id == "payment_method_tbank" 
-              || event.target.id == "payment_method_cop"
-              || event.target.id == "payment_method_cod"
-              || document.querySelector('.wc_payment_methods input[name="payment_method"]:checked').value !== 'cheque'
-          ) 
-          {
-              innField.classList.add('d-none')
-              innField.value = ''
-          }
-      };
-  }        
+  return keys;
 }
 
-function disableNotWorkingDays (shippingValue) {
-  if (!shippingValue) { shippingValue = getCheckedShippingMethod(); }
-  if (notWorkingAllowPickup && shippingValue == DELIVERY.localPickupId) {
-    enableNotWorkingDays();
-  } else {
-    deliveryDatesInput.forEach(date => {
-      const unavailable = notWorking.includes(date.value);
-      date.disabled = unavailable;
-      if (unavailable) date.checked = false;
-    });
+function updateDeliveryComment(fromServer = false) {
+  const block = document.querySelector('.checkout__comment');
+  const templates = document.querySelector('#plnt-delivery-comment-templates');
+  if (!block || !templates || !deliveryCommentState) return;
 
-    deliveryDatesLables.forEach(label => {
-      const input = Array.from(deliveryDatesInput).find(date => date.id == label.htmlFor);
-      label.classList.toggle('d-none', !!input && notWorking.includes(input.value));
+  const keys = fromServer ? deliveryCommentState.keys : getDeliveryCommentKeys();
+  const nodes = keys.map(key => {
+    const source = templates.content.querySelector(`[data-comment-key="${key}"]`);
+    if (!source) return null;
+    const node = source.cloneNode(true);
+    node.querySelectorAll('[data-comment-value]').forEach(value => {
+      value.textContent = deliveryCommentState[value.dataset.commentValue] ?? '';
     });
+    return node;
+  }).filter(Boolean);
+
+  // Не меняем DOM, если текст уже актуален (в том числе после AJAX).
+  if (block.hidden === !nodes.length && block.children.length === nodes.length && nodes.every((node, i) => node.isEqualNode(block.children[i]))) return;
+
+  const oldHeight = block.hidden ? 0 : block.getBoundingClientRect().height;
+  deliveryCommentAnimation?.cancel();
+  deliveryCommentAnimation = null;
+  block.replaceChildren(...nodes);
+  block.hidden = !nodes.length;
+  block.style.display = nodes.length ? '' : 'none';
+  if (!nodes.length || !block.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const newHeight = block.getBoundingClientRect().height;
+  if (oldHeight !== newHeight) {
+    deliveryCommentAnimation = block.animate([
+      { height: `${oldHeight}px`, overflow: 'hidden', boxSizing: 'border-box' },
+      { height: `${newHeight}px`, overflow: 'hidden', boxSizing: 'border-box' }
+    ], { duration: 180, easing: 'ease-out' });
   }
-  applyUrgentDeliveryRestrictions();
-  if (!getCheckedDate()) selectDefaultDeliveryDate();
+  nodes.forEach(node => node.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' }));
 }
 
-function enableNotWorkingDays() {
-  deliveryDatesLables.forEach(date => {
-    date.classList.remove('d-none');
-  });
-  deliveryDatesInput.forEach(date => {
-    date.disabled = false;
-  });
-  applyUrgentDeliveryRestrictions();
+function deliverySignature() {
+  return JSON.stringify([checkedShippingMethod, checkedDate, checkedInterval]);
+}
+
+function requestDeliveryUpdate() {
+  lastRequested = deliverySignature();
+  // WooCommerce отправит выбранную дату и интервал в update_order_review.
+  // Дополнительный AJAX-запрос не нужен: он мог конкурировать с пересчётом WooCommerce.
+  jQuery(document.body).trigger('update_checkout');
+}
+
+function getOrderParametrs(event, restore = false) {
+  const previousDate = checkedDate;
+  const previousInterval = checkedInterval;
+  refreshDeliveryElements();
+  checkedShippingMethod = getCheckedShippingMethod();
+  ensureDeliveryIntervalOptions();
+  if (restore) {
+    const date = deliveryDatesInput.find(input => input.value === previousDate);
+    if (date) date.checked = true;
+    const interval = deliveryIntervalInput.find(input => input.value === previousInterval);
+    if (interval) interval.checked = true;
+  }
+  applyDateRestrictions();
+  checkedDate = getCheckedDate();
+  updateDeliveryIntervalVisibility();
+  checkedInterval = getCheckedInterval();
+  hideCheckoutFields();
+  renderDeliveryDates(checkedShippingMethod);
+  renderDeliveryIntervals(checkedShippingMethod);
+  if (restore || !deliveryCommentState) refreshDeliveryCommentState();
+  if (!event || event.target?.matches?.('input.shipping_method, input[name="delivery_dates"], input[name="additional_delivery_interval"]')) {
+    updateDeliveryComment();
+    requestDeliveryUpdate();
+  } else if (restore && deliverySignature() !== lastRequested) {
+    // Если выбранная дата или интервал исчезли после обновления, отправляем новую комбинацию один раз.
+    updateDeliveryComment();
+    requestDeliveryUpdate();
+  } else if (restore) {
+    // Сервер подтверждает фактические условия доставки после пересчёта.
+    updateDeliveryComment(true);
+  }
 }
 
 if (checkoutForm) {
-
-  setInitalState()
-
-  document.addEventListener('DOMContentLoaded', getDatesIntervalsInfo )
-
-  document.addEventListener('DOMContentLoaded', getOrderParametrs )
-
-  checkoutForm.addEventListener('change', getOrderParametrs);
-
-  // WooCommerce заменяет поля дат при update_checkout.
-  // Повторно получаем элементы и применяем ограничения к новой разметке.
-  jQuery(document.body).on('updated_checkout', function () {
-    deliveryDates = document.querySelector('.delivery_wrap');
-    deliveryDatesInput = document.querySelectorAll('.delivery_dates input');
-    deliveryDatesLables = document.querySelectorAll('.delivery_dates .woocommerce-input-wrapper label');
-    deliveryInterval = document.querySelector('#additional_delivery_interval_field');
-    deliveryIntervalInput = document.querySelectorAll('input[name=additional_delivery_interval]');
-    deliveryIntervalLabels = document.querySelectorAll('#additional_delivery_interval_field .woocommerce-input-wrapper label');
-
-    checkedShippingMethod = getCheckedShippingMethod();
-
-    const previousDate = checkedDate;
-    const oldChoice = Array.from(deliveryDatesInput).find(input => input.value === previousDate);
-
-    if (oldChoice) oldChoice.checked = true;
-
-    applyUrgentDeliveryRestrictions();
-
-    if (!getCheckedDate() && !(DELIVERY.isBackorder || DELIVERY.isTreezBackorders)) {
-      selectDefaultDeliveryDate();
-    }
-
-    checkedDate = getCheckedDate();
-    // Никакого AJAX здесь: предотвращаем цикл пересчётов checkout.
-  });
+  const initializeDelivery = () => {
+    refreshDeliveryElements();
+    selectDefaultDeliveryDate();
+    getOrderParametrs();
+    checkoutForm.addEventListener('change', getOrderParametrs);
+    jQuery(document.body).on('updated_checkout', function(event) {
+      getOrderParametrs(event, true);
+    });
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initializeDelivery);
+  } else {
+    initializeDelivery();
+  }
 }
 
 function updatePaymentNotice() {
-    const payment = document.querySelector('#payment');
-    if (!payment) return;
-
-    const notice = payment.querySelector('.payment-notice');
-    if (!notice) return;
-
-    const selected = payment.querySelector(
-        'input[name="payment_method"]:checked'
-    );
-
-    notice.classList.toggle('is-visible', selected?.value === 'tbank');
+  const payment = document.querySelector('#payment');
+  if (!payment) return;
+  const notice = payment.querySelector('.payment-notice');
+  if (!notice) return;
+  const selected = payment.querySelector('input[name="payment_method"]:checked');
+  notice.classList.toggle('is-visible', selected?.value === 'tbank');
 }
 
 document.addEventListener('DOMContentLoaded', updatePaymentNotice);
-
 document.addEventListener('change', function(event) {
-    if (event.target.matches('input[name="payment_method"]')) {
-        updatePaymentNotice();
-    }
+  if (event.target.matches('input[name="payment_method"]')) updatePaymentNotice();
 });
-
 jQuery(document.body).on('updated_checkout', updatePaymentNotice);
+
+
+// Плавное изменение высоты AJAX-фрагментов чекаута.
+if (checkoutForm) {
+  const checkoutFragments = [
+    '#payment',
+    '.cart_totals__wrap'
+  ];
+
+  const fragmentHeights = new Map();
+  const fragmentAnimations = new Map();
+
+  jQuery(document).on('ajaxSend', function(event, xhr, settings) {
+    if (!settings.url?.includes('wc-ajax=update_order_review')) return;
+
+    fragmentHeights.clear();
+
+    checkoutFragments.forEach(selector => {
+      const element = document.querySelector(selector);
+      if (!element) return;
+
+      fragmentHeights.set(
+        selector,
+        element.getBoundingClientRect().height
+      );
+
+      fragmentAnimations.get(selector)?.cancel();
+    });
+  });
+
+  jQuery(document.body).on('updated_checkout', function() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      fragmentHeights.clear();
+      return;
+    }
+
+    checkoutFragments.forEach(selector => {
+      const element = document.querySelector(selector);
+      const oldHeight = fragmentHeights.get(selector);
+
+      if (!element || !element.animate || oldHeight === undefined) return;
+
+      const newHeight = element.getBoundingClientRect().height;
+
+      if (Math.abs(oldHeight - newHeight) < 1) return;
+
+      const animation = element.animate([
+        {
+          height: `${oldHeight}px`,
+          overflow: 'hidden',
+          boxSizing: 'border-box'
+        },
+        {
+          height: `${newHeight}px`,
+          overflow: 'hidden',
+          boxSizing: 'border-box'
+        }
+      ], {
+        duration: 200,
+        easing: 'ease-out'
+      });
+
+      fragmentAnimations.set(selector, animation);
+    });
+
+    fragmentHeights.clear();
+  });
+}

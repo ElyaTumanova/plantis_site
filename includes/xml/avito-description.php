@@ -93,25 +93,11 @@ function plnt_avito_get_delivery_description( WC_Product $product ): string {
         ? plnt_avito_number( $shipping[ $delivery_outMKAD ] )
         : 0;
 
-    $rates_known = $rates_known && $within > 0 && $outside > 0;
-
-    // Специальные тарифы.
-    $holiday = function_exists( 'plnt_delivery_option' )
-        && (string) plnt_delivery_option( 'is_holiday_courier_tariff' ) === '1';
-
-    $urgent_courier = function_exists( 'plnt_delivery_option' )
-        && (string) plnt_delivery_option( 'is_urgent_courier_tariff' ) === '1';
-
-    $courier_text = 'По тарифу грузоперевозчика, стоимость рассчитывается индивидуально.';
+    $rates_known = $rates_known && $within >= 0 && $outside >= 0;
 
     $html = plnt_avito_heading( '🚚 ДОСТАВКА ПО МОСКВЕ И МО' );
 
-    if ( $holiday && $price < 5000 ) {
-
-        $html .= '<p>В праздничные дни заказы стоимостью до 5 000 ₽ доставляются по тарифу курьерской службы.</p>';
-        $html .= '<p>' . esc_html( $courier_text ) . '</p>';
-
-    } elseif ( $rates_known ) {
+    if ( $rates_known ) {
 
         // Надбавки только за крупногабаритность.
         $large_in = $large
@@ -136,23 +122,16 @@ function plnt_avito_get_delivery_description( WC_Product $product ): string {
 
         $html .= plnt_avito_heading( '⚡ Срочная доставка в день заказа (оформление до 18:00):' );
 
-        if ( $urgent_courier ) {
+        // Для крупногабаритных товаров отдельная срочная надбавка.
+        $urgent_extra = plnt_avito_delivery_number(
+            $large ? 'urgent_markup_delivery_large' : 'urgent_markup_delivery'
+        );
 
-            $html .= '<p>' . esc_html( $courier_text ) . '</p>';
-
-        } else {
-
-            // Для крупногабаритных товаров отдельная срочная надбавка.
-            $urgent_extra = plnt_avito_delivery_number(
-                $large ? 'urgent_markup_delivery_large' : 'urgent_markup_delivery'
-            );
-
-            $html .= '<ul>';
-            $html .= '<li>В пределах МКАД — от ' . plnt_avito_money( $normal_in + $urgent_extra ) . ' ₽</li>';
-            $html .= '<li>За пределы МКАД (до 5 км) — от ' . plnt_avito_money( $normal_out + $urgent_extra ) . ' ₽</li>';
-            $html .= '<li>За пределы МКАД (от 5 км) — по тарифу грузоперевозчика.</li>';
-            $html .= '</ul>';
-        }
+        $html .= '<ul>';
+        $html .= '<li>В пределах МКАД — от ' . plnt_avito_money( $normal_in + $urgent_extra ) . ' ₽</li>';
+        $html .= '<li>За пределы МКАД (до 5 км) — от ' . plnt_avito_money( $normal_out + $urgent_extra ) . ' ₽</li>';
+        $html .= '<li>За пределы МКАД (от 5 км) — по тарифу грузоперевозчика.</li>';
+        $html .= '</ul>';
 
     } else {
 

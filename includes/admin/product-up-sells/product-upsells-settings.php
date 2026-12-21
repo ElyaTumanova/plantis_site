@@ -25,14 +25,14 @@ function plnt_plant_upsell_enqueue_admin_assets( string $hook ): void {
         return;
     }
 
-    $script = 'assets/js/product-upsells-settings.js';
-    $style  = 'assets/css/product-upsells-settings.css';
+    $script = 'includes/admin/product-up-sells/product-upsells-settings.js';
+    $style  = 'includes/admin/product-up-sells/product-upsells-settings.css';
 
     wp_enqueue_script(
         'plnt-plant-upsells-settings',
         get_template_directory_uri() . '/' . $script,
         array( 'jquery' ),
-        filemtime( get_template_directory() . '/' . $script ),
+        is_readable( __DIR__ . '/product-upsells-settings.js' ) ? filemtime( __DIR__ . '/product-upsells-settings.js' ) : null,
         true
     );
 
@@ -45,7 +45,7 @@ function plnt_plant_upsell_enqueue_admin_assets( string $hook ): void {
         'plnt-plant-upsells-settings',
         get_template_directory_uri() . '/' . $style,
         array( 'plnt-product-links-settings' ),
-        filemtime( get_template_directory() . '/' . $style )
+        is_readable( __DIR__ . '/product-upsells-settings.css' ) ? filemtime( __DIR__ . '/product-upsells-settings.css' ) : null
     );
 }
 

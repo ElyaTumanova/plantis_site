@@ -376,6 +376,11 @@ function plnt_get_brand_text($idCats) {
 /*--------------------------------------------------------------
 # HELPERS for cart & checkout
 --------------------------------------------------------------*/
+    function plnt_delivery_now() {
+        static $now = null;
+        if ($now === null) $now = new DateTimeImmutable('now', new DateTimeZone('Europe/Moscow'));
+        return $now;
+    }
 
  //Функция, возвращающая количество определённого товара в корзине
  function plnt_get_product_quantity_in_cart( $product_id ) {
@@ -395,6 +400,42 @@ function plnt_get_brand_text($idCats) {
 	return $quantity;
  
 }
+
+function plnt_is_cart_context() {
+	if ( is_cart() ) {
+		return true;
+	}
+
+	if ( ! wp_doing_ajax() ) {
+		return false;
+	}
+
+	$cart_actions = [
+		'plnt_cart_update',
+		'plnt_get_cart_wish',
+    'plnt_get_cart_page_fragments'
+	];
+
+	$action = isset( $_REQUEST['action'] )
+		? sanitize_key( wp_unslash( $_REQUEST['action'] ) )
+		: '';
+
+	return in_array( $action, $cart_actions, true );
+}
+
+// Предзаказы не выбирают дату и интервал, в том числе при AJAX-пересчёте.
+function plnt_delivery_has_backorder() {
+    if (!WC()->cart) return false;
+    foreach (WC()->cart->get_cart() as $item) {
+        $product = $item['data'];
+        if ($product->backorders_allowed()
+            && $item['quantity'] > $product->get_stock_quantity()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 
 // переписана стандартная функция wc_cart_totals_shipping_method_label, которая лежит в woocommerce/plugins/woocommerce/includes/wc-cart-functions.php, чтобы убрать : из названия метода доставки
 function plnt_wc_cart_totals_shipping_method_label( $method ) {
@@ -436,7 +477,7 @@ function get_delivery_markup() {
   $urgent_markup_delivery = plnt_delivery_option('urgent_markup_delivery');
   $urgent_markup_delivery_large = plnt_delivery_option('urgent_markup_delivery_large');
 
-  $expensive_day_markup_delivery = plnt_delivery_option('expensive_day_markup_delivery');
+
 
 
   // проверяем крупногабаритную доставку
@@ -463,16 +504,110 @@ function get_delivery_markup() {
     $delivery_murkup['urg'] =  $urgent_markup_delivery;
   }
 
-  $delivery_murkup['exp'] = $expensive_day_markup_delivery;
+
 
 
   // обнуляем СРОЧНУЮ надбавку для предзаказа
-  if (plnt_is_backorder() || plnt_is_treez_backorder()) {
+  if (plnt_delivery_has_backorder()) {
     $delivery_murkup['urg'] =  0;
     $delivery_murkup['exp'] =  0;
   }
 
   return $delivery_murkup;
+}
+
+/** Стоимость доставки с учётом условий выбранной даты. */
+function plnt_delivery_rate_cost($base, $zone_markup, $urgent_markup, $conditions, $interval = '', $zone = 'InMkad') {
+    if (!empty($conditions['courier'])) return 0.0;
+    $base = $conditions['cost' . $zone] ?? $base;
+    if (check_if_large_delivery()) {
+        $zone_markup = $conditions['largeMarkup' . $zone] ?? $zone_markup;
+    }
+    if (!empty($conditions['urgent'])) {
+        $urgent_cost = $conditions['urgentCost' . $zone] ?? null;
+        if ($urgent_cost !== null) {
+            $base = $urgent_cost;
+            $extra = 0;
+        } else {
+            $extra = (float) $urgent_markup;
+        }
+    } else {
+        $extra = in_array($interval, $conditions['intervals'], true)
+            ? (float) ($conditions['intervalMarkups'][$interval] ?? 0) : 0;
+    }
+    return max(0, (float) $base + (float) $zone_markup + $extra);
+}
+
+// Только платные фиксированные способы: бесплатные и согласуемые тарифы не переопределяем.
+function plnt_delivery_base_cost_methods() {
+    static $methods = null;
+    if ($methods !== null) return $methods;
+    global $local_pickup, $delivery_free, $delivery_courier, $delivery_long_dist;
+    $methods = array();
+    $zones = WC_Shipping_Zones::get_zones();
+    $zone_ids = array_merge(array_keys($zones), array(0));
+    foreach ($zone_ids as $id) {
+        $zone = new WC_Shipping_Zone($id);
+        foreach ($zone->get_shipping_methods(true, 'values') as $method) {
+            $key = $method->id . ':' . $method->get_instance_id();
+            if ($method->id !== 'flat_rate' || in_array($key, array($local_pickup, $delivery_free, $delivery_courier, $delivery_long_dist), true)) continue;
+            $methods[$key] = $method->get_title() . ' — ' . $zone->get_zone_name() . ' (' . $key . ')';
+        }
+    }
+    return $methods;
+}
+
+add_filter('acf/load_field/key=field_shipping_cost_method', function($field) {
+    if (class_exists('WC_Shipping_Zones')) $field['choices'] = plnt_delivery_base_cost_methods();
+    return $field;
+});
+
+add_filter('acf/validate_value/key=field_shipping_costs', function($valid, $value, $field, $input) {
+    if ($valid !== true || !is_array($value)) return $valid;
+    $seen = array();
+    foreach ($value as $row) {
+        if (!is_array($row)) continue;
+        $method = $row['field_shipping_cost_method'] ?? '';
+        if (!$method) continue;
+        if (isset($seen[$method])) return 'Укажите стоимость каждого способа доставки только один раз.';
+        $seen[$method] = true;
+    }
+    return $valid;
+}, 10, 4);
+
+function plnt_delivery_base_cost_overrides() {
+    static $overrides = null;
+    if ($overrides !== null) return $overrides;
+    $overrides = array();
+    $methods = plnt_delivery_base_cost_methods();
+    foreach ((array) plnt_delivery_option('shipping_costs', array()) as $row) {
+        if (!is_array($row)) continue;
+        $method = $row['method'] ?? '';
+        $cost = $row['cost'] ?? null;
+        if (isset($methods[$method]) && is_numeric($cost) && (float)$cost >= 0) $overrides[$method] = (float)$cost;
+    }
+    return $overrides;
+}
+
+function plnt_delivery_base_cost_override($method) {
+    return plnt_delivery_base_cost_overrides()[$method] ?? null;
+}
+
+function plnt_delivery_set_rate_cost($rate, $cost) {
+    $cost = max(0, (float)$cost);
+    // Сохраняем налоговую логику тарифа, пересчитывая налоги при изменении цены.
+    $old_cost = (float)$rate->get_cost();
+    $taxes = $rate->get_taxes();
+    if ($cost === 0.0) {
+        $rate->set_taxes(array());
+    } elseif ($old_cost > 0 && $taxes) {
+        $rate->set_taxes(array_map(static function($tax) use ($old_cost, $cost) {
+            return (float)$tax * $cost / $old_cost;
+        }, $taxes));
+    } elseif (wc_tax_enabled() && method_exists($rate, 'get_tax_status') && $rate->get_tax_status() === 'taxable') {
+        $rate->set_taxes(WC_Tax::calc_shipping_tax($cost, WC_Tax::get_shipping_tax_rates()));
+    }
+    $rate->set_cost($cost);
 }
 
 function check_if_large_delivery() {
@@ -497,6 +632,7 @@ function plnt_get_shiping_costs() {
 
   $shipping_costs = [];
   $shipping_zones = WC_Shipping_Zones::get_zones();
+  $shipping_zones[0] = array();
 
   if ( $shipping_zones ) {
     foreach ( $shipping_zones as $shipping_zone_id => $shipping_zone ) {
@@ -506,7 +642,7 @@ function plnt_get_shiping_costs() {
       if ( $shipping_methods ) {
         foreach ( $shipping_methods as $shipping_method_id => $shipping_method ) {
           $shipping_id = $shipping_method->id . ':' . $shipping_method_id;
-          $shipping_costs[ $shipping_id ] = 'free_shipping' === $shipping_method->id ? 0 : $shipping_method->cost;
+          $shipping_costs[ $shipping_id ] = plnt_delivery_base_cost_override($shipping_id) ?? ('free_shipping' === $shipping_method->id ? 0 : ($shipping_method->cost ?? 0));
         }
       }
     }
@@ -539,9 +675,7 @@ function get_backorder_info_snippet($_product, $qty) {
     }
 }
 
-/**
- * Проверка: есть ли в корзине хоть один товар НЕ типа gift-card
- */
+/** Проверка: есть ли в корзине хоть один товар НЕ типа gift-card*/
 function is_not_gift_card_checkout() {
   $notOnlyGiftCardInCart = false;
 
@@ -557,9 +691,7 @@ function is_not_gift_card_checkout() {
   return $notOnlyGiftCardInCart;
 }
 
-/**
- * Проверка: есть ли в заказе (на странице оплаты) хоть один товар НЕ типа gift-card
- */
+/** Проверка: есть ли в заказе (на странице оплаты) хоть один товар НЕ типа gift-card*/
 function is_not_gift_card_order_pay() {
     // На всякий случай убеждаемся, что мы вообще на endpoint'е оплаты
     if ( ! is_wc_endpoint_url( 'order-pay' ) ) {
@@ -598,4 +730,276 @@ function is_not_gift_card_order_pay() {
 }
 
 
+function plnt_delivery_dates() {
+    static $dates = null;
+    if ($dates !== null) return $dates;
+    $now = plnt_delivery_now();
+    $dates = array();
+    $start = (int) $now->format('G') >= 18 ? 1 : 0;
+    for ($i = $start; $i < $start + 14; $i++) {
+        $day = $now->modify('+' . $i . ' days');
+        $dates[$day->format('d.m')] = $day->format('Y-m-d');
+    }
+    return $dates;
+}
 
+function plnt_delivery_intervals() {
+    return array_keys(plnt_get_delivery_interval_markups());
+}
+
+function plnt_delivery_rules() {
+    static $rules = null;
+    if ($rules !== null) return $rules;
+    $rules = array();
+    $rows = function_exists('get_field') ? get_field('delivery_date_rules', 'option') : array();
+    foreach ((array) $rows as $row) {
+        if (!is_array($row)) continue;
+        $date = (string) ($row['date'] ?? '');
+        if (preg_match('/^\d{8}$/D', $date)) {
+            $date = substr($date, 0, 4) . '-' . substr($date, 4, 2) . '-' . substr($date, 6, 2);
+        }
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if (!$parsed || $parsed->format('Y-m-d') !== $date) continue;
+        $rules[$date] = $row;
+    }
+    return $rules;
+}
+
+// Одна дата может иметь только один набор индивидуальных настроек.
+add_filter('acf/validate_value/key=field_delivery_date_rules', function($valid, $value, $field, $input) {
+    if ($valid !== true || !is_array($value)) return $valid;
+    $seen = array();
+    foreach ($value as $row) {
+        if (!is_array($row)) continue;
+        $date = str_replace('-', '', (string) ($row['field_delivery_date_date'] ?? $row['date'] ?? ''));
+        if (!preg_match('/^\d{8}$/D', $date)) continue;
+        if (empty($row['field_delivery_date_disable_delivery']) && in_array('custom', (array)($row['field_delivery_date_intervals'] ?? array()), true)) {
+            $custom = plnt_normalize_custom_delivery_interval($row['field_delivery_date_custom_interval'] ?? '');
+            if ($custom === '') return 'Укажите корректный индивидуальный интервал: ЧЧ:ММ - ЧЧ:ММ, начало раньше окончания.';
+            if (in_array($custom, plnt_delivery_intervals(), true)) return 'Индивидуальный интервал совпадает со стандартным. Выберите стандартный интервал.';
+        }
+        if (isset($seen[$date])) return 'Настройки для одной даты можно добавить только один раз.';
+        $seen[$date] = true;
+    }
+    return $valid;
+}, 10, 4);
+
+
+
+
+function plnt_delivery_conditions($date) {
+    $now = plnt_delivery_now();
+    $full_date = plnt_delivery_dates()[$date] ?? '';
+    $date_settings = plnt_delivery_rules()[$full_date] ?? array();
+    $urgent_date = (int) $now->format('G') >= 20 ? $now->modify('+1 day') : $now;
+    $urgent = $full_date !== '' && $full_date === $urgent_date->format('Y-m-d');
+    $subtotal = WC()->cart ? (float) WC()->cart->subtotal : 0;
+    $tariff = $date_settings['tariff'] ?? 'standard';
+    $threshold = (float) ($date_settings['courier_order_threshold'] ?? 0);
+    $courier = $tariff === 'courier' && (!$threshold || $subtotal < $threshold)
+        && (empty($date_settings['courier_urgent_only']) || $urgent);
+    $intervals = plnt_delivery_intervals();
+    $markups = plnt_get_delivery_interval_markups();
+    foreach ($intervals as $interval) {
+        $slug = str_replace(array(':', ' - '), array('', '_'), $interval);
+        $value = $date_settings['interval_markup_' . $slug] ?? '';
+        if ($value !== '' && $value !== false) {
+            $markups[$interval] = (float) $value;
+        }
+    }
+    $selected_intervals = (array) ($date_settings['intervals'] ?? []);
+    $custom_key = array_search('custom', $selected_intervals, true);
+
+    if ($custom_key !== false) {
+        $custom_interval = plnt_normalize_custom_delivery_interval($date_settings['custom_interval'] ?? '');
+
+        if ($custom_interval !== '') {
+            $selected_intervals[$custom_key] = $custom_interval;
+            $markups[$custom_interval] = (float) ($date_settings['custom_interval_markup'] ?? 0);
+        } else {
+            unset($selected_intervals[$custom_key]);
+            $selected_intervals = array_values($selected_intervals);
+        }
+    }
+
+    if ($selected_intervals) {
+        $intervals = $selected_intervals;
+    }
+
+    $delivery_blocked = !empty($date_settings['disable_delivery'])
+        || (
+            $full_date !== ''
+            && $full_date === $now->format('Y-m-d')
+            && (
+                !empty($date_settings['disable_urgent_delivery'])
+                || (!empty($date_settings['disable_urgent_large_delivery']) && WC()->cart && check_if_large_delivery())
+            )
+        );
+    return array(
+        'urgent' => $urgent, 'courier' => $courier, 'tariff' => $tariff,
+        'courierThreshold' => $threshold,
+        'intervals' => $intervals, 'intervalMarkups' => $markups,
+        'deliveryBlocked' => $delivery_blocked,
+        'pickupBlocked' => !empty($date_settings['disable_pickup']),
+        'costInMkad' => ($date_settings['cost_in_mkad'] ?? '') !== ''
+            ? (float) $date_settings['cost_in_mkad']
+            : null,
+        'costOutMkad' => ($date_settings['cost_out_mkad'] ?? '') !== ''
+            ? (float) $date_settings['cost_out_mkad']
+            : null,
+        'urgentCostInMkad' => ($date_settings['urgent_cost_in_mkad'] ?? '') !== ''
+            ? (float) $date_settings['urgent_cost_in_mkad']
+            : null,
+        'urgentCostOutMkad' => ($date_settings['urgent_cost_out_mkad'] ?? '') !== ''
+            ? (float) $date_settings['urgent_cost_out_mkad']
+            : null,
+        'largeMarkupInMkad' => ($date_settings['large_markup_in_mkad'] ?? '') !== ''
+            ? (float) $date_settings['large_markup_in_mkad']
+            : null,
+        'largeMarkupOutMkad' => ($date_settings['large_markup_out_mkad'] ?? '') !== ''
+            ? (float) $date_settings['large_markup_out_mkad']
+            : null,
+    );
+}
+
+// Все возможные интервалы текущего горизонта дат для первоначальной разметки.
+function plnt_delivery_interval_options() {
+    $options = plnt_delivery_intervals();
+    foreach (plnt_delivery_dates() as $date => $full_date) {
+        $options = array_merge($options, plnt_delivery_conditions($date)['intervals']);
+    }
+    $options = array_values(array_unique($options));
+    return array_combine($options, $options);
+}
+
+
+// Для интерфейса нужны только итоговые цены без надбавки за интервал,
+// доступность даты, интервалы и их надбавки. Внутренние параметры остаются в PHP.
+function plnt_delivery_display_conditions($date, $base, $markups) {
+    global $delivery_inMKAD, $delivery_outMKAD;
+    $conditions = plnt_delivery_conditions($date);
+    return array(
+        'urgent' => $conditions['urgent'],
+        'courier' => $conditions['courier'],
+        'deliveryBlocked' => $conditions['deliveryBlocked'],
+        'pickupBlocked' => $conditions['pickupBlocked'],
+        'intervals' => $conditions['intervals'],
+        'intervalMarkups' => $conditions['intervalMarkups'],
+        'priceInMkad' => plnt_delivery_rate_cost(
+            $base[$delivery_inMKAD] ?? 0, $markups['in_mkad'], $markups['urg'], $conditions, '', 'InMkad'
+        ),
+        'priceOutMkad' => plnt_delivery_rate_cost(
+            $base[$delivery_outMKAD] ?? 0, $markups['out_mkad'], $markups['urg'], $conditions, '', 'OutMkad'
+        ),
+    );
+}
+
+// Общие условия передаются один раз. В календаре остаются только отличия.
+function plnt_delivery_data() {
+    $data = array('defaults' => (object) array(), 'dates' => (object) array());
+    if (!WC()->cart || !WC()->cart->needs_shipping()) return $data;
+
+    $base = plnt_get_shiping_costs();
+    $markups = get_delivery_markup();
+    $defaults = plnt_delivery_display_conditions('', $base, $markups);
+    $dates = array();
+
+    foreach (plnt_delivery_dates() as $day => $full_date) {
+        $conditions = plnt_delivery_display_conditions($day, $base, $markups);
+        $overrides = array();
+        foreach ($conditions as $key => $value) {
+            if ($key === 'intervalMarkups') {
+                // Передаём только новые или изменённые надбавки, включая явный ноль.
+                $interval_overrides = array();
+                foreach ($value as $interval => $markup) {
+                    if (!array_key_exists($interval, $defaults[$key]) || $markup !== $defaults[$key][$interval]) {
+                        $interval_overrides[$interval] = $markup;
+                    }
+                }
+                if ($interval_overrides) $overrides[$key] = $interval_overrides;
+            } elseif ($value !== $defaults[$key]) {
+                $overrides[$key] = $value;
+            }
+        }
+        if ($overrides) $dates[$day] = $overrides;
+    }
+
+    return array('defaults' => $defaults, 'dates' => (object) $dates);
+}
+
+// Контекст передаётся только при загрузке страницы через PLNT_Delivery_Data.
+function plnt_delivery_context() {
+    return array_merge(plnt_delivery_data(), array(
+        'hasBackorder' => plnt_delivery_has_backorder(),
+        'today' => plnt_delivery_now()->format('d.m'),
+        'tomorrow' => plnt_delivery_now()->modify('+1 day')->format('d.m'),
+    ));
+}
+
+function plnt_delivery_method() {
+    $chosen = WC()->session ? (array) WC()->session->get('chosen_shipping_methods', array()) : array();
+    return $chosen[0] ?? '';
+}
+
+function plnt_delivery_uses_date($method) {
+    global $delivery_pochta;
+    return WC()->cart && WC()->cart->needs_shipping() && $method !== $delivery_pochta
+        && !plnt_delivery_has_backorder();
+}
+
+function plnt_delivery_date_allowed($date, $method) {
+    global $local_pickup;
+    if (!isset(plnt_delivery_dates()[$date])) return false;
+    $conditions = plnt_delivery_conditions($date);
+    return $method === $local_pickup ? !$conditions['pickupBlocked'] : !$conditions['deliveryBlocked'];
+}
+
+function plnt_delivery_default_date($method) {
+    $tomorrow = plnt_delivery_now()->modify('+1 day')->format('d.m');
+    if (plnt_delivery_date_allowed($tomorrow, $method)) return $tomorrow;
+    foreach (plnt_delivery_dates() as $date => $full_date) {
+        if (plnt_delivery_date_allowed($date, $method)) return $date;
+    }
+    return '';
+}
+
+function plnt_delivery_uses_interval($date, $method) {
+    global $local_pickup;
+    return $date !== '' && plnt_delivery_uses_date($method) && $method !== $local_pickup
+        && !plnt_delivery_conditions($date)['urgent'];
+}
+
+function plnt_delivery_update_session($fields, $method = '') {
+    if (!WC()->session || !WC()->cart) return;
+    if (!$method) $method = plnt_delivery_method();
+    $date = sanitize_text_field($fields['delivery_dates'] ?? '');
+    $interval = sanitize_text_field($fields['additional_delivery_interval'] ?? '');
+    if (!plnt_delivery_uses_date($method) || !plnt_delivery_date_allowed($date, $method)) $date = '';
+    $conditions = plnt_delivery_conditions($date);
+    if (!plnt_delivery_uses_interval($date, $method) || !in_array($interval, $conditions['intervals'], true)) $interval = '';
+    WC()->session->set('plnt_delivery_date', $date);
+    WC()->session->set('isUrgent', $conditions['urgent'] ? '1' : '0');
+    WC()->session->set('isExpensive', '0');
+    WC()->session->set('additional_delivery_interval', $interval);
+    global $delivery_inMKAD, $delivery_outMKAD, $delivery_long_dist, $delivery_courier;
+    $courier = $method && in_array($method, array($delivery_long_dist, $delivery_courier), true)
+        || (in_array($method, array($delivery_inMKAD, $delivery_outMKAD), true) && $conditions['courier']);
+    WC()->session->set('is_courier_deliv_flag', $courier ? '1' : '0');
+    foreach (WC()->cart->get_shipping_packages() as $key => $package) {
+        WC()->session->__unset('shipping_for_package_' . $key);
+    }
+}
+
+// В стоимости, способах оплаты и уведомлениях используем одно и то же условие.
+function plnt_delivery_current() {
+    $date = WC()->session ? WC()->session->get('plnt_delivery_date', '') : '';
+    $method = plnt_delivery_method();
+    if (!plnt_delivery_uses_date($method) || !plnt_delivery_date_allowed($date, $method)) $date = '';
+    return plnt_delivery_conditions($date);
+}
+
+function plnt_delivery_courier_flag($method) {
+    global $delivery_inMKAD, $delivery_outMKAD, $delivery_long_dist, $delivery_courier;
+    return ($method && in_array($method, array($delivery_long_dist, $delivery_courier), true))
+        || (in_array($method, array($delivery_inMKAD, $delivery_outMKAD), true) && plnt_delivery_current()['courier']);
+}

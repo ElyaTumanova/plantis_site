@@ -24,6 +24,8 @@
         let skuAutomaticallyFilled = false;
         let priceManuallyEdited = false;
         let currentStep = 1;
+        let automaticTags = new Set();
+        let suppressedTags = new Set();
         let $openButton;
 
         if (!$modal.length || !config || !selectPlugin) {
@@ -101,6 +103,49 @@
             return null;
         }
 
+
+        // Accept localized decimal and grouped numbers; keep monetary inputs at cent precision.
+        function normalizeMoney(value) {
+            let s = String(value ?? '').replace(/[\s\u00a0\u202f]+/g, '');
+            if (!/^\d+(?:[.,]\d+)*$/.test(s)) return null;
+            const dot = s.lastIndexOf('.'), comma = s.lastIndexOf(',');
+            if (dot >= 0 && comma >= 0) {
+                const pos = Math.max(dot, comma), group = s[pos] === '.' ? ',' : '.';
+                const whole = s.slice(0, pos);
+                if (!(group === ',' ? /^\d{1,3}(?:,\d{3})+$/ : /^\d{1,3}(?:\.\d{3})+$/).test(whole)) return null;
+                s = whole.split(group).join('') + '.' + s.slice(pos + 1);
+            } else if (dot >= 0 || comma >= 0) {
+                const sep = dot >= 0 ? '.' : ',', parts = s.split(sep);
+                if (parts.length > 2 || (parts[1].length === 3 && parts[0].length <= 3 && parts[0][0] !== '0')) {
+                    if (!(sep === ',' ? /^\d{1,3}(?:,\d{3})+$/ : /^\d{1,3}(?:\.\d{3})+$/).test(s)) return null;
+                    s = parts.join('');
+                } else s = parts.join('.');
+            }
+            let [whole, fraction = ''] = s.split('.');
+            whole = whole.replace(/^0+/, '') || '0';
+            fraction = fraction.replace(/0+$/, '');
+            if (fraction.length > 2 || whole.length > 16 || Number(s) >= 1e16) return null;
+            return whole + (fraction ? '.' + fraction : '');
+        }
+        function normalizeMoneyField() {
+            const value = normalizeMoney(this.value);
+            if (value !== null) this.value = value;
+        }
+        function pasteMoney(event) {
+            const clipboard = event.originalEvent.clipboardData;
+            if (!clipboard) return;
+            const text = clipboard.getData('text');
+            const combined = this.value.slice(0, this.selectionStart) + text + this.value.slice(this.selectionEnd);
+            const value = normalizeMoney(combined);
+            if (value !== null) {
+                event.preventDefault();
+                this.value = value;
+                $(this).trigger('input');
+            }
+        }
+        $('#plnt-express-cost,#plnt-express-price')
+            .on('paste', pasteMoney).on('change', normalizeMoneyField);
+
         // Пользователь вручную изменил цену продажи.
         $('#plnt-express-price').on('input', function () {
             priceManuallyEdited = true;
@@ -108,18 +153,20 @@
 
         // Автоматический расчёт после изменения закупочной цены.
         $('#plnt-express-cost').on('change', function () {
-            if (priceManuallyEdited) {
+            if (config.isInvoice || priceManuallyEdited) {
                 return;
             }
 
-            const rawCost = String(this.value || '').trim().replace(',', '.');
+            const rawCost = String(this.value || '').trim();
 
             if (rawCost === '') {
                 $('#plnt-express-price').val('');
                 return;
             }
 
-            const price = recommendedPrice(Number(rawCost));
+            const normalized = normalizeMoney(rawCost);
+            if (normalized === null) return;
+            const price = recommendedPrice(Number(normalized));
 
             $('#plnt-express-price').val(
                 price === null ? '' : String(price)
@@ -165,22 +212,24 @@
                 return false;
             }
 
-            const price = String($('#plnt-express-price').val() || '').trim().replace(',', '.');
-            if (!/^\d+(\.\d+)?$/.test(price) || !Number.isFinite(Number(price))) {
-                showError('Укажите корректную неотрицательную цену продажи.');
-                $('#plnt-express-price').trigger('focus');
-                return false;
-            }
-
-            const stock = document.getElementById('plnt-express-stock');
-            if (stock && !stock.checkValidity()) {
-                stock.reportValidity();
-                return false;
-            }
-            if (config.isInvoice && stock && stock.value !== '' && Number(stock.value) < 1) {
-                showError('Для накладной количество должно быть больше нуля.');
-                stock.focus();
-                return false;
+            if (!config.isInvoice) {
+                const $price = $('#plnt-express-price'), $cost = $('#plnt-express-cost');
+                const price = normalizeMoney($price.val());
+                if (price === null) {
+                    showError('Укажите корректную неотрицательную цену продажи.');
+                    $price.trigger('focus');
+                    return false;
+                }
+                $price.val(price);
+                if (String($cost.val() || '').trim() !== '') {
+                    const cost = normalizeMoney($cost.val());
+                    if (cost === null) {
+                        showError('Укажите корректную цену закупки.');
+                        $cost.trigger('focus');
+                        return false;
+                    }
+                    $cost.val(cost);
+                }
             }
 
             if (!values($categories).length) {
@@ -191,6 +240,34 @@
 
             clearError();
             return true;
+        }
+
+        function applyCategoryTags(items) {
+            const selected = new Set(($tags.val() || []).map(String));
+            const suggestions = new Map((items || []).map(item => [String(item.id), item.text]));
+            // Keep manual selections and respect removals while the same tags are suggested.
+            for (const id of automaticTags) {
+                if (!selected.has(id)) suppressedTags.add(id);
+                if (!suggestions.has(id)) selected.delete(id);
+            }
+            for (const id of suppressedTags) {
+                if (!suggestions.has(id) || selected.has(id)) suppressedTags.delete(id);
+            }
+            const nextAutomatic = new Set();
+            for (const [id, label] of suggestions) {
+                if (suppressedTags.has(id)) continue;
+                if (!selected.has(id)) {
+                    if (!$tags.find('option').filter(function () { return this.value === id; }).length) {
+                        $tags.append(new Option(label, id, false, false));
+                    }
+                    selected.add(id);
+                    nextAutomatic.add(id);
+                } else if (automaticTags.has(id)) {
+                    nextAutomatic.add(id);
+                }
+            }
+            automaticTags = nextAutomatic;
+            $tags.val(Array.from(selected)).trigger('change');
         }
 
         function loadLatestSku() {
@@ -208,6 +285,7 @@
                 $reference.text('Выберите категорию');
                 $hint.text('Автоматическая нумерация: P, G, L.');
                 skuLookupPromise = null;
+                applyCategoryTags([]);
                 return;
             }
             skuLookupPromise = $.ajax({
@@ -227,6 +305,7 @@
                     return;
                 }
                 const data = response.data || {};
+                applyCategoryTags(data.defaultTags || []);
                 $reference.text(data.last || (data.prefix ? 'Пока нет' : '—'));
                 $referenceName.text(data.name ? 'Последний товар: ' + data.name : '');
                 $referenceName.attr('title', data.name || '');
@@ -276,7 +355,15 @@
         }
 
         function refreshCategoryPresets() {
-            if (currentPlantCategory) addPresets(config.presetAttributes);
+            if (currentPlantCategory) {
+                addPresets(config.presetAttributes);
+                const height = (config.presetAttributes || []).find(preset => preset.type === 'global' && preset.taxonomy === 'pa_size');
+                const $height = height ? findAttributeRow(height.taxonomy) : $();
+                const $heightText = findCustomAttributeRow('Высота растения');
+                if ($height.length && $heightText.length && !$heightText.prev().is($height)) {
+                    $heightText.insertAfter($height);
+                }
+            }
             if (currentPotCategory) addPresets((config.potPresetAttributes || {}).base);
             refreshPotConditionalPresets();
         }
@@ -321,6 +408,7 @@
             $back.prop('disabled', state);
             $('#plnt-express-import-attributes, #plnt-express-add-attribute, #plnt-express-add-custom-attribute').prop('disabled', state);
             $form.find('input, select').prop('disabled', state);
+            if (config.isInvoice) $('#plnt-express-cost,#plnt-express-price').prop('disabled', true).val('0');
 
             if (!state) {
                 $attributes.find('.plnt-express-modal__attribute-terms').each(function () {
@@ -424,7 +512,9 @@
                     return;
                 }
                 (response.data.results || []).forEach(function (item) {
-                    $tags.append(new Option(item.text, String(item.id), false, false));
+                    if (!$tags.find('option').filter(function () { return this.value === String(item.id); }).length) {
+                        $tags.append(new Option(item.text, String(item.id), false, false));
+                    }
                 });
                 tagsLoaded = true;
                 $tags[selectPlugin]('open');
@@ -438,21 +528,12 @@
             initializeTermSelect($brands, 'product_brand', 'Поиск брендов…');
         }
 
-        // Закрываем любой выпадающий список SelectWoo, когда курсор покидает его.
-        // Делегирование работает и для строк атрибутов, добавленных позднее.
-        let $activeDropdownSelect = null;
-        $modal.on('select2:open', 'select', function () {
-            $activeDropdownSelect = $(this);
-        });
-        $modal.on('select2:close', 'select', function () {
-            if ($activeDropdownSelect && $activeDropdownSelect[0] === this) {
-                $activeDropdownSelect = null;
-            }
-        });
-        $modal.on('mouseleave', '.select2-dropdown', function () {
-            if ($activeDropdownSelect) {
-                $activeDropdownSelect[selectPlugin]('close');
-            }
+        $tags.on('select2:unselect', function (event) {
+            const id = String(event.params.data.id);
+            if (automaticTags.has(id)) suppressedTags.add(id);
+            automaticTags.delete(id);
+        }).on('select2:select', function (event) {
+            suppressedTags.delete(String(event.params.data.id));
         });
         $categories.on('change', loadLatestSku);
         $('#plnt-express-sku').on('input', function () { skuAutomaticallyFilled = false; });
@@ -758,6 +839,8 @@
             priceManuallyEdited = false;
             currentPlantCategory = false;
             currentPotCategory = false;
+            automaticTags.clear();
+            suppressedTags.clear();
             loadLatestSku();
             $categories.val(null).trigger('change');
             $tags.val(null).trigger('change');
@@ -798,11 +881,15 @@
 
             if (currentStep === 1) {
                 if (validateBasics()) {
+                    if (skuLookupPromise) { try { await skuLookupPromise; } catch (ignored) {} }
                     goToStep(2);
+                    refreshCategoryPresets();
                 }
                 return;
             }
 
+            if (skuLookupPromise) { try { await skuLookupPromise; } catch (ignored) {} }
+            if (busy || importing) return;
             const categories = values($categories);
 
             if (!categories.length) {
@@ -824,8 +911,8 @@
                         nonce: config.nonce,
                         name: $('#plnt-express-name').val(),
                         sku: $('#plnt-express-sku').val(),
-                        stock: $('#plnt-express-stock').val(),
-                        price: $('#plnt-express-price').val(),
+                        latin_name: $('#plnt-express-latin').val(),
+                        price: config.isInvoice ? '0' : $('#plnt-express-price').val(),
                         categories: categories,
                         tags: values($tags),
                         brands: values($brands),
@@ -846,9 +933,7 @@
                 // Сразу подставляем созданный товар в строку открытой накладной.
                 $(document).trigger('plnt:express-created', [Object.assign({}, response.data, {
                     name: String($('#plnt-express-name').val() || '').trim(),
-                    sku: String($('#plnt-express-sku').val() || '').trim(),
-                    quantity: String($('#plnt-express-stock').val() || '').trim(),
-                    cost: String($('#plnt-express-cost').val() || '').trim(),
+                    sku: String(response.data.sku || '').trim(),
                 })]);
             } catch (error) {
                 showError(error.responseJSON && error.responseJSON.data && error.responseJSON.data.message
@@ -883,7 +968,7 @@
         $modal.on('click', '.plnt-express-modal__close, .plnt-express-modal__cancel, .plnt-express-modal__backdrop', closeModal);
 
         $(document).on('keydown', function (event) {
-            if (event.key === 'Escape' && !$modal.prop('hidden')) {
+            if (event.key === 'Escape' && !$modal.prop('hidden') && !$modal.find('.select2-container--open').length && !event.isDefaultPrevented()) {
                 closeModal();
             }
         });

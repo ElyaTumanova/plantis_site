@@ -2,8 +2,8 @@
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly
 }
-$close_icon = carbon_get_theme_option('close_icon');
-$logo = carbon_get_theme_option('logo');
+$logo_id = get_field( 'logo', 'option' );
+$logo_url = wp_get_attachment_image_url( $logo_id, 'full' );
 ?>
 
 <header id="header" class="header">
@@ -30,14 +30,14 @@ $logo = carbon_get_theme_option('logo');
       <div class="header__main-top container">
         <div class="header__main-wrap">
           <div class="header__main-logo logo">
-            <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="logo__link">
-              <img 
-              src="<?php echo $logo ?>" 
-              class="logo__img" 
-              alt="Plantis" 
-              width="150" 
-              height="28">
-            </a>
+              <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="logo__link">
+                  <img
+                      src="<?php echo esc_url( $logo_url ); ?>"
+                      class="logo__img"
+                      alt="Plantis"
+                      width="150"
+                      height="28">
+              </a>
           </div>
 
           <div class="header__main-menu">
@@ -82,13 +82,14 @@ $logo = carbon_get_theme_option('logo');
   <div class="header__mob container">
     <?php plnt_account_button('burger-menu__account');?>
     <div class="header__mob-logo logo">
-      <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="logo__link">
-        <img 
-        src="<?php echo $logo ?>" 
-        class="logo__img" 
-        alt="Plantis" 
-        width="130" 
-        height="24"></a>
+        <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="logo__link">
+            <img
+                src="<?php echo esc_url( $logo_url ); ?>"
+                class="logo__img"
+                alt="Plantis"
+                width="130"
+                height="24">
+        </a>
     </div>
     <button class="header__mob-menu burger-menu-open-btn button button--clean"
       type="button"

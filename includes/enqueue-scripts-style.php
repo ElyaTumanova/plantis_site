@@ -3,6 +3,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly
 }
 
+add_filter( 'woocommerce_enqueue_styles', '__return_empty_array' );
+
 /*  Style Config */
 function plnt_get_style_files() {
 	return array(
@@ -240,29 +242,11 @@ function plnt_get_delivery_localize_data() {
  	global $delivery_inMKAD, $delivery_outMKAD;
   global $local_pickup, $delivery_free, $delivery_pochta, $delivery_courier, $delivery_long_dist;
 
-  $late_interval_delivery   = plnt_delivery_option('late_interval_delivery');
-  $urgent_markup_delivery = plnt_delivery_option('urgent_markup_delivery');
-  $expensive_day_markup_delivery = plnt_delivery_option('expensive_day_markup_delivery');
-  $shipping_costs         = plnt_get_shiping_costs();
+  if (!WC()->cart) return array();
 
-  $in_mkad  = $shipping_costs[$delivery_inMKAD];
-  $out_mkad = $shipping_costs[$delivery_outMKAD];
-
-  $isbackorders      = plnt_is_backorder();
+  $isbackorders = plnt_is_backorder();
   $isTreezBackorders = plnt_is_treez_backorder();
-
-  $delivery_murkup = get_delivery_markup();
-
-  $isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff');
-  $isHolidayCourierTariff = plnt_delivery_option('is_holiday_courier_tariff') == '1';
-  $isSmallHolidayCart = WC()->cart->subtotal < 5000;
-  $isSmallHolidayTariffOn = $isHolidayCourierTariff && $isSmallHolidayCart;
-
-	$disable_urgent_delivery = plnt_delivery_option('disable_urgent_delivery') == '1';
-
-	$disable_urgent_large_delivery = plnt_delivery_option('disable_urgent_large_delivery') == '1';
-
-	$is_large_delivery = check_if_large_delivery();
+  $is_large_delivery = check_if_large_delivery();
 
 	return array(
 		'deliveryInMKAD'        => (string) $delivery_inMKAD,
@@ -274,23 +258,11 @@ function plnt_get_delivery_localize_data() {
     'deliveryCourierId'     => (string) $delivery_courier,
     'deliveryLongId'        => (string) $delivery_long_dist,
 
-    'deliveryCostInMkad'    => (float) $in_mkad,
-    'deliveryCostOutMkad'   => (float) $out_mkad,
-
-    'deliveryUrgMarkup'     => (float) $delivery_murkup['urg'],
-    'deliveryIntervalMarkups' => plnt_get_delivery_interval_markups(),
-    'deliveryExpensiveDayMarkup'    => (float) $expensive_day_markup_delivery,
-    'deliveryLateInterval'    => (string) $late_interval_delivery,
-    'deliveryMarkupInMkad'  => (float) $delivery_murkup['in_mkad'],
-    'deliveryMarkupOutMkad' => (float) $delivery_murkup['out_mkad'],
+    'deliveryContext' => is_checkout() && !is_wc_endpoint_url() ? plnt_delivery_context() : array(),
 
     'isBackorder'           => (bool) $isbackorders,
     'isTreezBackorders'     => (bool) $isTreezBackorders,
-    'isUrgentCourierTariff'     => $isUrgentCourierTariff,
-    'isSmallHolidayTariffOn' => $isSmallHolidayTariffOn,
 
-		'disableUrgentDelivery' => $disable_urgent_delivery,
-		'disableUrgentLargeDelivery' => $disable_urgent_large_delivery,
 		'isLargeDelivery' => $is_large_delivery,
 	);
 }
@@ -541,3 +513,49 @@ function plnt_enqueue_product_lightgallery() {
 		true
 	);
 }
+
+// Маска ЧЧ:ММ - ЧЧ:ММ для индивидуального интервала, включая новые строки репитера.
+add_action('acf/input/admin_footer', function() {
+    ?>
+    <script>
+    (function () {
+        const selector = '.acf-field[data-key="field_delivery_date_custom_interval"] input[type="text"]';
+        function format(digits) {
+            let out = digits.slice(0, 2);
+            if (digits.length > 2) out += ':' + digits.slice(2, 4);
+            if (digits.length > 4) out += ' - ' + digits.slice(4, 6);
+            if (digits.length > 6) out += ':' + digits.slice(6, 8);
+            return out;
+        }
+        document.addEventListener('focusin', function(e) {
+            if (e.target.matches(selector)) e.target.inputMode = 'numeric';
+        });
+        document.addEventListener('input', function(e) {
+            const el = e.target;
+            if (!el.matches(selector) || e.isComposing) return;
+            const count = el.value.slice(0, el.selectionStart).replace(/\D/g, '').length;
+            const digits = el.value.replace(/\D/g, '').slice(0, 8);
+            const next = format(digits);
+            if (el.value === next) return;
+            el.value = next;
+            let pos = 0, passed = 0;
+            while (pos < next.length && passed < count) {
+                if (/\d/.test(next[pos])) passed++;
+                pos++;
+            }
+            el.setSelectionRange(pos, pos);
+        });
+        document.addEventListener('keydown', function(e) {
+            const el = e.target;
+            if (!el.matches(selector) || e.key !== 'Backspace' || el.selectionStart !== el.selectionEnd) return;
+            const pos = el.selectionStart;
+            if (pos && /\D/.test(el.value[pos - 1])) {
+                let left = pos - 1;
+                while (left > 0 && /\D/.test(el.value[left])) left--;
+                el.setSelectionRange(left, pos);
+            }
+        });
+    })();
+    </script>
+    <?php
+});

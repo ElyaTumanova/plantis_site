@@ -7,7 +7,6 @@ get_header(); ?>
    
     $min_small_delivery = plnt_delivery_option('min_small_delivery');
     $min_medium_delivery = plnt_delivery_option('min_medium_delivery');
-    $min_free_delivery = plnt_delivery_option('min_free_delivery');
 
     $large_markup_delivery_in_mkad = plnt_delivery_option('large_markup_delivery_in_mkad');
     $large_markup_delivery_out_mkad = plnt_delivery_option('large_markup_delivery_out_mkad');
@@ -20,8 +19,6 @@ get_header(); ?>
 
     $interval_markups = plnt_get_delivery_interval_markups();
 
-    $isUrgentCourierTariff = plnt_delivery_option('is_urgent_courier_tariff') == '1';
-    $isHolidayCourierTariff = plnt_delivery_option('is_holiday_courier_tariff') == '1';
 
     $shipping_costs = plnt_get_shiping_costs();
 
@@ -96,48 +93,35 @@ get_header(); ?>
           <div class="delivery-table__section-title">
             Срочная «день в день». Можно оформить до 18:00
           </div>
-          <?php if ( $isUrgentCourierTariff ) : ?>
-            <div class="delivery-table__row">
-              <div class="delivery-table__cell">Все зоны</div>
-              <div class="delivery-table__cell delivery-table__cell--wide">
-                осуществляется по тарифу грузоперевозчика, рассчитывается менеджером после оформления заказа
-              </div>
+          <div class="delivery-table__row">
+            <div class="delivery-table__cell">В пределах МКАД</div>
+            <div class="delivery-table__cell">
+              от <?php echo floatval(str_replace(' ', '', $in_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery)); ?> ₽
             </div>
-          <?php else : ?>
-            <div class="delivery-table__row">
-              <div class="delivery-table__cell">В пределах МКАД</div>
-              <div class="delivery-table__cell">
-                от <?php echo floatval(str_replace(' ', '', $in_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery)); ?> ₽
-              </div>
-              <div class="delivery-table__cell">
-                от <?php echo floatval(str_replace(' ', '', $in_mkad)) + floatval(str_replace(' ', '', $large_markup_delivery_in_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery_large)); ?> ₽
-              </div>
+            <div class="delivery-table__cell">
+              от <?php echo floatval(str_replace(' ', '', $in_mkad)) + floatval(str_replace(' ', '', $large_markup_delivery_in_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery_large)); ?> ₽
             </div>
-            <div class="delivery-table__row">
-              <div class="delivery-table__cell">За пределы МКАД (до 5 км)</div>
-              <div class="delivery-table__cell">
-                от <?php echo floatval(str_replace(' ', '', $out_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery)); ?> ₽
-              </div>
-              <div class="delivery-table__cell">
-                от <?php echo floatval(str_replace(' ', '', $out_mkad)) + floatval(str_replace(' ', '', $large_markup_delivery_out_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery_large)); ?> ₽
-              </div>
+          </div>
+          <div class="delivery-table__row">
+            <div class="delivery-table__cell">За пределы МКАД (до 5 км)</div>
+            <div class="delivery-table__cell">
+              от <?php echo floatval(str_replace(' ', '', $out_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery)); ?> ₽
             </div>
-            <div class="delivery-table__row">
-              <div class="delivery-table__cell">За пределы МКАД (от 5 км)</div>
-              <div class="delivery-table__cell delivery-table__cell--wide">
-                по тарифу грузоперевозчика, рассчитывается менеджером после оформления заказа
-              </div>
+            <div class="delivery-table__cell">
+              от <?php echo floatval(str_replace(' ', '', $out_mkad)) + floatval(str_replace(' ', '', $large_markup_delivery_out_mkad)) + floatval(str_replace(' ', '', $urgent_markup_delivery_large)); ?> ₽
             </div>
-          <?php endif; ?>
+          </div>
+          <div class="delivery-table__row">
+            <div class="delivery-table__cell">За пределы МКАД (от 5 км)</div>
+            <div class="delivery-table__cell delivery-table__cell--wide">
+              по тарифу грузоперевозчика, рассчитывается менеджером после оформления заказа
+            </div>
+          </div>
         </div>
       </div>
 
       <div class="delivery__block delivery-note">
-        <?php if ( $isHolidayCourierTariff ) : ?>
-          <p>
-            В связи с высокой загрузкой курьеров в праздничные дни заказы стоимостью до 5000 руб доставляются по тарифу курьерской службы.
-          </p>
-        <?php endif; ?>
+        <p>В отдельные даты стоимость, доступность доставки и самовывоза, а также интервалы доставки могут отличаться от стандартных. Актуальные условия отображаются при оформлении заказа.</p>
       
         <?php if ( $min_small_delivery || $min_medium_delivery ) : ?>
           <?php if ( $min_small_delivery ) : ?>
@@ -166,7 +150,7 @@ get_header(); ?>
   
         <h3 class="h4">Интервалы доставки</h3>
 
-        <p>Мы работаем без выходных, поэтому <strong>доставка осуществляется каждый день.</strong></p>
+        <p>Мы работаем без выходных, поэтому <strong>обычно доставка осуществляется каждый день.</strong></p>
         <ul class="delivery__intervals">
           <?php foreach ( $interval_markups as $interval => $markup ) : ?>
               <li>
