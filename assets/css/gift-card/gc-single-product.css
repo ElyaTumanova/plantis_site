@@ -879,10 +879,10 @@ body.is-gradient-arc-hover {
   }
 }
 
-/* .gift-card__submit-btn.is-disabled {
+.gift-card__submit-btn.is-disabled {
   opacity: 0.35;
   cursor: default;
-} */
+}
 
 .gift-card__submit-btn {
   display: none;
