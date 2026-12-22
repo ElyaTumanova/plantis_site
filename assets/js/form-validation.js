@@ -279,6 +279,13 @@ class GiftFormValidation extends FormsValidation {
     super.onSubmit(event)
   }
 
+  bindEvents() {
+    super.bindEvents()
+
+    this.form.addEventListener('input', () => this.validateForm())
+    this.form.addEventListener('change', () => this.validateForm())
+  }
+
   initDom() {
     const ok = super.initDom()
     if (!ok) return false
