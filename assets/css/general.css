@@ -95,7 +95,7 @@ textarea {
   left: 16px;
   font-size: 16px;
   display: block;
-  background-color: var(--background);
+  background-color: transparent;
   transition: all .3s ease;
   color: var(--gray-l-color);
   z-index: 2;
