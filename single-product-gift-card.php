@@ -271,7 +271,7 @@ $images = $giftcard_designs['images'] ?? [];
         <input type="hidden" name="giftcard_gradient" id="giftcard_gradient" value="">
         <input type="hidden" name="giftcard_image" id="giftcard_image" value="">
         <input type="hidden" name="giftcard_gradient_key" id="giftcard_gradient_key" value="">
-        <input type="number" name="giftcard_amount" id="giftcard_amount" value="1500" min="1500" max="30000" step="1" required style="display:none;">
+        <input type="number" name="giftcard_amount" id="giftcard_amount" value="1500" min="1500" max="30000" step="1" required >
         <div class="gift-cards_form-content">
           <div class="gift-cards_form__wrap">
             <h3 class="gift-cards_form--widerow">Куда отправить сертификат</h3>
