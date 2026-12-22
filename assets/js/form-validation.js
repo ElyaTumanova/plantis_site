@@ -305,6 +305,15 @@ class GiftFormValidation extends FormsValidation {
 
   bindEvents() {
     super.bindEvents()
+    this.form.addEventListener('input', (event) => {
+      if (event.target.required) {
+        this.validateForm()
+      }
+    })
+
+    this.form.addEventListener('change', () => {
+      this.validateForm()
+    })
     document.addEventListener('DOMContentLoaded', (evt) => this.updateAmount(this.amount.min))
 
     this.giftAmounts.forEach(el => {
