@@ -298,7 +298,7 @@ class GiftFormValidation extends FormsValidation {
     this.amountInput.value = amount
     this.amountInput.setAttribute('value',amount)
     this.imageAmount.innerHTML = `${amount}<span>₽</span>`
-    this.giftAmountPost.value = amount
+    this.giftAmountPost.value = String(amount).replace(/\D/g, '')
     this.validateField(this.amountInput)
     this.validateForm()
   }
