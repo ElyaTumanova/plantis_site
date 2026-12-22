@@ -930,6 +930,9 @@ function updateInput(value, format = true) {
   const normalized = value === null ? '' : String(value);
   input.value = format && value !== null ? formatAmount(value) : normalized;
   amountHiddenInput.value = normalized;
+  amountHiddenInput.dispatchEvent(
+    new Event('input', { bubbles: true })
+  );
 
   if (giftImageAmount) {
     giftImageAmount.innerHTML = value === null ? '' : `${formatAmount(value)}<span>₽</span>`;

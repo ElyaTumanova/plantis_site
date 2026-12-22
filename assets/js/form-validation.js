@@ -268,11 +268,6 @@ class GiftFormValidation extends FormsValidation {
     }
   }
 
-  validateForm() {
-    // Кнопка всегда доступна. Проверяем поля при blur и submit.
-    this.sumbmitBtn?.classList.remove('is-disabled')
-  }
-
   validateField(fieldControlElement) {
     super.validateField(fieldControlElement)
     return fieldControlElement.validity.valid
