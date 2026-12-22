@@ -1,5 +1,4 @@
-/* FlexSlider Dot Pagination
-слайдер для фото товара в карточке*/
+/* FlexSlider Dot Pagination слайдер для фото товара в карточке*/
 .flex-control-nav {
     width: 100%;
     position: absolute;
@@ -95,5 +94,5 @@ a.flex-prev::before {
 .flex-direction-nav a:hover {
     text-decoration: none;
 }
-/* FlexSlider Dot Pagination - end
+/* FlexSlider Dot Pagination - end*/
 

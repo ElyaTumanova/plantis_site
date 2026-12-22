@@ -1,0 +1,88 @@
+{
+  "assets/entries/styles.css": {
+    "file": "assets/styles-DYxtqlAG.css",
+    "name": "styles",
+    "names": [
+      "styles.css"
+    ],
+    "src": "assets/entries/styles.css",
+    "isEntry": true,
+    "assets": [
+      "assets/warning-BowRwR3N.svg",
+      "assets/chevron-left-rcXtr5ah.svg",
+      "assets/chevron-right-DBJeeN3Z.svg",
+      "assets/Onest-Variable-DBVSZWI6.woff2",
+      "assets/card-BZp2iNvG.svg",
+      "assets/gallery-DxkwyJqY.svg",
+      "assets/wallet-BBd9EQy6.svg",
+      "assets/receipt-Bo9ZOgWJ.svg",
+      "assets/phone-filled-DSUEVV_i.svg",
+      "assets/telegram-DvMSydNS.svg",
+      "assets/whatsapp-DUJbf2ct.svg",
+      "assets/max-C7oXGhul.svg",
+      "assets/ticket-star-CcCLgcEI.svg",
+      "assets/test_vw-BMuT7JN4.webp",
+      "assets/test_vm-DyKg2rOY.webp"
+    ]
+  },
+  "assets/fonts/Onest-Variable.woff2": {
+    "file": "assets/Onest-Variable-DBVSZWI6.woff2",
+    "src": "assets/fonts/Onest-Variable.woff2"
+  },
+  "images/icons/card.svg": {
+    "file": "assets/card-BZp2iNvG.svg",
+    "src": "images/icons/card.svg"
+  },
+  "images/icons/chevron-left.svg": {
+    "file": "assets/chevron-left-rcXtr5ah.svg",
+    "src": "images/icons/chevron-left.svg"
+  },
+  "images/icons/chevron-right.svg": {
+    "file": "assets/chevron-right-DBJeeN3Z.svg",
+    "src": "images/icons/chevron-right.svg"
+  },
+  "images/icons/gallery.svg": {
+    "file": "assets/gallery-DxkwyJqY.svg",
+    "src": "images/icons/gallery.svg"
+  },
+  "images/icons/max.svg": {
+    "file": "assets/max-C7oXGhul.svg",
+    "src": "images/icons/max.svg"
+  },
+  "images/icons/phone-filled.svg": {
+    "file": "assets/phone-filled-DSUEVV_i.svg",
+    "src": "images/icons/phone-filled.svg"
+  },
+  "images/icons/receipt.svg": {
+    "file": "assets/receipt-Bo9ZOgWJ.svg",
+    "src": "images/icons/receipt.svg"
+  },
+  "images/icons/telegram.svg": {
+    "file": "assets/telegram-DvMSydNS.svg",
+    "src": "images/icons/telegram.svg"
+  },
+  "images/icons/ticket-star.svg": {
+    "file": "assets/ticket-star-CcCLgcEI.svg",
+    "src": "images/icons/ticket-star.svg"
+  },
+  "images/icons/wallet.svg": {
+    "file": "assets/wallet-BBd9EQy6.svg",
+    "src": "images/icons/wallet.svg"
+  },
+  "images/icons/warning.svg": {
+    "file": "assets/warning-BowRwR3N.svg",
+    "src": "images/icons/warning.svg"
+  },
+  "images/icons/whatsapp.svg": {
+    "file": "assets/whatsapp-DUJbf2ct.svg",
+    "src": "images/icons/whatsapp.svg"
+  },
+  "images/test/test_vm.webp": {
+    "file": "assets/test_vm-DyKg2rOY.webp",
+    "src": "images/test/test_vm.webp"
+  },
+  "images/test/test_vw.webp": {
+    "file": "assets/test_vw-BMuT7JN4.webp",
+    "src": "images/test/test_vw.webp"
+  }
+}

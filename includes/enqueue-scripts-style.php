@@ -328,37 +328,87 @@ function plnt_scripts() {
 	}
 }
 
-function plnt_styles() {
-  wp_enqueue_style( 'plnt-style', get_stylesheet_uri() );
+function plnt_vite_asset( $entry ) {
+    static $manifest = null;
 
-  $template_uri  = get_template_directory_uri();
-  $template_path = get_template_directory();
+    $dist_path = get_template_directory() . '/assets/dist/';
+    $dist_uri  = get_template_directory_uri() . '/assets/dist/';
 
-  foreach ( plnt_get_style_files() as $style ) {
-    $file_rel_path = '/assets/css/' . $style . '.css';
-    $file_path     = $template_path . $file_rel_path;
-    $handle        = 'plnt-' . str_replace( '/', '-', $style );
+    if ( $manifest === null ) {
+        $manifest_path = $dist_path . '.vite/manifest.json';
 
-    wp_enqueue_style(
-      $handle,
-      $template_uri . $file_rel_path,
-      array(),
-      filemtime( $file_path ),
-      'all'
-    );
-  }
+        $manifest = is_readable( $manifest_path )
+            ? json_decode( file_get_contents( $manifest_path ), true )
+            : array();
+
+        if ( ! is_array( $manifest ) ) {
+            $manifest = array();
+        }
+    }
+
+    $file = $manifest[ $entry ]['file'] ?? '';
+
+    if ( ! $file || ! is_file( $dist_path . $file ) ) {
+        return false;
+    }
+
+    return $dist_uri . $file;
 }
 
-add_action('wp_head', function () { 
-  ?>
-    <link
-        rel="preload"
-        href="<?php echo get_template_directory_uri(); ?>/assets/fonts/Onest-Variable.woff2"
-        as="font"
-        type="font/woff2"
-        crossorigin>
-  <?php 
-});
+function plnt_styles() {
+    wp_enqueue_style( 'plnt-style', get_stylesheet_uri() );
+
+    $bundle = plnt_vite_asset( 'assets/entries/styles.css' );
+
+    if ( $bundle ) {
+        wp_enqueue_style(
+            'plnt-styles',
+            $bundle,
+            array( 'plnt-style' ),
+            null
+        );
+
+        return;
+    }
+
+    // Подключение исходных CSS при отсутствии сборки.
+    $template_uri  = get_template_directory_uri();
+    $template_path = get_template_directory();
+
+    foreach ( plnt_get_style_files() as $style ) {
+        $file_rel_path = '/assets/css/' . $style . '.css';
+        $file_path     = $template_path . $file_rel_path;
+        $handle        = 'plnt-' . str_replace( '/', '-', $style );
+
+        wp_enqueue_style(
+            $handle,
+            $template_uri . $file_rel_path,
+            array(),
+            filemtime( $file_path ),
+            'all'
+        );
+    }
+}
+
+add_action( 'wp_head', function () {
+    $font_url = false;
+
+    if ( plnt_vite_asset( 'assets/entries/styles.css' ) ) {
+        $font_url = plnt_vite_asset(
+            'assets/fonts/Onest-Variable.woff2'
+        );
+    }
+
+    if ( ! $font_url ) {
+        $font_url = get_template_directory_uri()
+            . '/assets/fonts/Onest-Variable.woff2';
+    }
+
+    printf(
+        '<link rel="preload" href="%s" as="font" type="font/woff2" crossorigin>' . "\n",
+        esc_url( $font_url )
+    );
+}, 1 );
 
 /* Enqueue */
 add_action( 'wp_enqueue_scripts', 'plnt_scripts' );
