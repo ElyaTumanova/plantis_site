@@ -735,6 +735,13 @@ let gcCurrentStep = 1;
 function gcSetActiveStep(step) {
   const nextStep = Math.min(Math.max(step, gcMinStep), gcMaxStep);
 
+  // Перед переходом к данным покупателя фиксируем и проверяем номинал.
+  if (nextStep === 3 && !validateGiftAmount()) {
+    if (gcCurrentStep !== 2) gcSetActiveStep(2);
+    input.focus();
+    return;
+  }
+
   gcCurrentStep = nextStep;
 
   gcStepperItems.forEach((item) => {
@@ -900,16 +907,80 @@ function updateHint(value) {
   hintText.textContent = getHintTextByAmount(value);
 }
 
-function updateInput(value) {
-  input.value = formatAmount(value);
-  
-  if (amountHiddenInput) {
-    amountHiddenInput.value = value || "";
-  }
+const amountError = document.getElementById('giftCardAmountError');
+const giftAmountForm = document.getElementById('gift-card-form');
+const minAmount = amounts[0];
+const maxAmount = amounts[amounts.length - 1];
+let syncAmountSelection = () => {};
+
+function parseGiftAmount(value) {
+  const digits = String(value).replace(/\D/g, '');
+  return digits ? Math.min(Number(digits), maxAmount) : null;
+}
+
+function setAmountError(message = '') {
+  if (amountError) amountError.textContent = message;
+  if (input) input.setAttribute('aria-invalid', message ? 'true' : 'false');
+}
+
+// Единая запись номинала: поле для отправки всегда содержит число без пробелов.
+function updateInput(value, format = true) {
+  if (!input || !amountHiddenInput) return;
+
+  const normalized = value === null ? '' : String(value);
+  input.value = format && value !== null ? formatAmount(value) : normalized;
+  amountHiddenInput.value = normalized;
 
   if (giftImageAmount) {
-    giftImageAmount.innerHTML = `${formatAmount(value)}<span>₽</span>`;
+    giftImageAmount.innerHTML = value === null ? '' : `${formatAmount(value)}<span>₽</span>`;
   }
+
+  updateHint(value ?? minAmount);
+  if (value !== null && value >= minAmount && value <= maxAmount) {
+    setAmountError();
+  }
+}
+
+function validateGiftAmount() {
+  if (!input || !amountHiddenInput) return true;
+  const raw = parseGiftAmount(input.value);
+
+  if (raw === null) {
+    updateInput(null);
+    setAmountError('Введите номинал сертификата');
+    return false;
+  }
+
+  // Как и раньше, при завершении ввода приводим сумму к допустимому диапазону.
+  const value = Math.max(minAmount, raw);
+  const needsSync = amountHiddenInput.value !== String(value);
+  updateInput(value);
+  if (needsSync) syncAmountSelection(value);
+  return amountHiddenInput.validity.valid;
+}
+
+if (input && amountHiddenInput) {
+  updateInput(parseGiftAmount(input.value) ?? minAmount);
+
+  // Ручной ввод работает на всех устройствах, независимо от колеса и Swiper.
+  input.addEventListener('input', () => {
+    const value = parseGiftAmount(input.value);
+    updateInput(value, false);
+    syncAmountSelection(value);
+  });
+
+  input.addEventListener('blur', () => {
+    validateGiftAmount();
+  });
+
+  // Последняя синхронизация до общей валидации формы и отправки POST.
+  giftAmountForm?.addEventListener('submit', (event) => {
+    if (!validateGiftAmount()) {
+      event.preventDefault();
+      gcSetActiveStep(2);
+      input.focus();
+    }
+  }, true);
 }
 
 if (wheel && input && !isMobile) {
@@ -924,10 +995,6 @@ if (wheel && input && !isMobile) {
   let dragStartFloatIndex = 0;
   let dragMoved = false;
   let animationFrame = null;
-
-  function parseAmount(value) {
-    return Number(String(value).replace(/[^\d]/g, '')) || 0;
-  }
 
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
@@ -1063,27 +1130,27 @@ if (wheel && input && !isMobile) {
       wheel.appendChild(item);
     });
 
-    updateActiveWheelItem(currentIndex);
+    if (currentValue === 0) clearActiveWheelItems();
+    else updateActiveWheelItem(currentIndex);
   }
 
   function animateToIndex(targetIndex, syncInput = true) {
     const clampedTarget = clamp(targetIndex, 0, amounts.length - 1);
 
     stopWheelAnimation();
+    setSelectedIndex(clampedTarget, syncInput);
 
     function tick() {
       const delta = clampedTarget - currentFloatIndex;
 
       if (Math.abs(delta) < 0.001) {
         currentFloatIndex = clampedTarget;
-        setSelectedIndex(clampedTarget, syncInput);
         renderWheel();
         animationFrame = null;
         return;
       }
 
       currentFloatIndex += delta * 0.18;
-      setSelectedFromFloat(syncInput);
       renderWheel();
       animationFrame = requestAnimationFrame(tick);
     }
@@ -1149,62 +1216,20 @@ if (wheel && input && !isMobile) {
     }, 0);
   }
 
-  function onInput(event) {
-    const digits = String(event.target.value).replace(/[^\d]/g, '');
-
-    if (!digits) {
+  syncAmountSelection = (value) => {
+    stopWheelAnimation();
+    if (value === null) {
       currentValue = 0;
-      event.target.value = '';
       clearActiveWheelItems();
-      updateHint(amounts[0]);
-
-      if (amountHiddenInput) {
-        amountHiddenInput.value = '';
-      }
-
       return;
     }
 
-    const rawValue = Number(digits);
-    currentValue = clamp(rawValue, amounts[0], amounts[amounts.length - 1]);
-
-    const nearest = findNearestAmount(currentValue);
+    currentValue = value;
+    const nearest = findNearestAmount(value);
     currentIndex = nearest.index;
     currentFloatIndex = nearest.index;
-
-    event.target.value = digits;
-
-    if (amountHiddenInput) {
-      amountHiddenInput.value = currentValue;
-    }
-
-    updateActiveWheelItem(currentIndex);
-    updateHint(currentValue);
     renderWheel();
-  }
-
-  function onInputBlur() {
-    const raw = parseAmount(input.value);
-
-    if (!raw) {
-      input.value = '';
-      currentValue = 0;
-      clearActiveWheelItems();
-      updateHint(amounts[0]);
-      return;
-    }
-
-    currentValue = clamp(raw, amounts[0], amounts[amounts.length - 1]);
-
-    const nearest = findNearestAmount(currentValue);
-    currentIndex = nearest.index;
-    currentFloatIndex = nearest.index;
-
-    updateInput(currentValue);
-    updateActiveWheelItem(currentIndex);
-    updateHint(currentValue);
-    renderWheel();
-  }
+  };
 
   function initResizeObserver() {
     if (resizeObserver) {
@@ -1225,17 +1250,11 @@ if (wheel && input && !isMobile) {
   window.addEventListener('mousemove', onPointerMove);
   window.addEventListener('mouseup', onPointerUp);
 
-  input.addEventListener('input', onInput);
-  input.addEventListener('blur', onInputBlur);
   window.addEventListener('resize', renderWheel);
 
   initResizeObserver();
 
-  currentValue = amounts[currentIndex];
-  currentFloatIndex = currentIndex;
-  renderWheel();
-  updateInput(currentValue);
-  updateHint(currentValue);
+  syncAmountSelection(parseGiftAmount(input.value));
 }
 
 /* мобильный слайдер с инпутами */
@@ -1243,25 +1262,22 @@ const amountSwiperEl = document.querySelector('.gc-amount-swiper');
 
 let amountSwiper = null;
 
-function updateAmountFromSwiper(swiper) {
-  const slide = swiper.slides[swiper.activeIndex];
-  if (!slide) return;
+let syncingAmountSwiper = false;
+
+function markAmountSlide(swiper, selectedSlide) {
+  swiper.slides.forEach((item) => {
+    item.classList.toggle('is-active', item === selectedSlide);
+  });
+}
+
+function updateAmountFromSwiper(swiper, slide = swiper.slides[swiper.activeIndex]) {
+  if (syncingAmountSwiper || gcCurrentStep !== 2 || !slide) return;
 
   const value = Number(slide.dataset.amount);
-  if (!value) return;
+  if (!amounts.includes(value)) return;
 
   updateInput(value);
-  updateHint(value);
-
-  if (amountHiddenInput) {
-    amountHiddenInput.value = value;
-  }
-
-  swiper.slides.forEach((item) => {
-    item.classList.remove('is-active');
-  });
-
-  slide.classList.add('is-active');
+  markAmountSlide(swiper, slide);
 }
 
 if (amountSwiperEl && input && isMobile) {
@@ -1277,16 +1293,37 @@ if (amountSwiperEl && input && isMobile) {
 
     on: {
       init(swiper) {
-        updateAmountFromSwiper(swiper);
+        markAmountSlide(swiper, swiper.slides[swiper.activeIndex]);
       },
       slideChange(swiper) {
         updateAmountFromSwiper(swiper);
       },
       click(swiper) {
-        updateAmountFromSwiper(swiper);
+        if (swiper.clickedSlide) updateAmountFromSwiper(swiper, swiper.clickedSlide);
       }
     }
   });
+
+  syncAmountSelection = (value) => {
+    if (value === null) {
+      markAmountSlide(amountSwiper, null);
+      return;
+    }
+
+    const index = amounts.reduce((nearest, amount, i) =>
+      Math.abs(amount - value) < Math.abs(amounts[nearest] - value) ? i : nearest, 0);
+
+    // Перемещение слайдера при ручном вводе не должно подменять свою сумму ближайшей.
+    syncingAmountSwiper = true;
+    try {
+      if (amountSwiper.activeIndex !== index) amountSwiper.slideTo(index, 0, false);
+      markAmountSlide(amountSwiper, amountSwiper.slides[index]);
+    } finally {
+      syncingAmountSwiper = false;
+    }
+  };
+
+  syncAmountSelection(parseGiftAmount(input.value));
 }
 
 

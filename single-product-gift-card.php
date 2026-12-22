@@ -215,9 +215,11 @@ $images = $giftcard_designs['images'] ?? [];
             inputmode="numeric"
             value="1500"
             autocomplete="off"
+            aria-describedby="giftCardAmountError"
           />
           <span class="gc-amount__currency">₽</span>
         </label>
+        <span class="field__errors" id="giftCardAmountError" role="alert"></span>
 
         <div class="gc-amount__hint">
           можно купить <span id="giftCardAmountHintText">небольшой букет</span>
@@ -260,7 +262,7 @@ $images = $giftcard_designs['images'] ?? [];
             alt="Выбранный дизайн подарочной карты"
 
           />
-          <span class="gift-image-amount"></span>
+          <span class="gift-image-amount">1 500<span>₽</span></span>
         </div>
       </div>
       <form method="post" action="/wp-admin/admin-post.php" class="gift-cards_form" id="gift-card-form" novalidate>
@@ -269,7 +271,7 @@ $images = $giftcard_designs['images'] ?? [];
         <input type="hidden" name="giftcard_gradient" id="giftcard_gradient" value="">
         <input type="hidden" name="giftcard_image" id="giftcard_image" value="">
         <input type="hidden" name="giftcard_gradient_key" id="giftcard_gradient_key" value="">
-        <input type="number" name="giftcard_amount" id="giftcard_amount" value="" min="1" required style="display:none;">
+        <input type="number" name="giftcard_amount" id="giftcard_amount" value="1500" min="1500" max="30000" step="1" required >
         <div class="gift-cards_form-content">
           <div class="gift-cards_form__wrap">
             <h3 class="gift-cards_form--widerow">Куда отправить сертификат</h3>

@@ -258,93 +258,42 @@ class FormsValidation {
 }
 
 class GiftFormValidation extends FormsValidation {
-  amount = {
-    min: 1500,
-    max: 30000
-  }
   constructor (formSelector, errorMessageSelector) {
-    super (formSelector, errorMessageSelector)
+    super(formSelector, errorMessageSelector)
     this.errorMessages = {
       ...this.errorMessages,
-      rangeUnderflow: () => `Минимальная сумма — ${this.amount.min}₽`,
-      rangeOverflow: () => `Максимальная сумма — ${this.amount.max}₽`,
-    };
-    this.amountInput = null
-    this.giftAmounts = null
-    this.imageAmount = null
-    this.giftAmountPost = null
-  }
-
-  amountMask(inputEl) {
-    let digits = inputEl.value.replace(/\D/g, '');
-
-    if (digits !== '') {
-      let num = parseInt(digits, 10);
-
-      if (num > this.amount.max) {
-        inputEl.value = inputEl.dataset.prevValue || String(this.amount.max);
-        return;
-      }
-
-      inputEl.value = digits;
-      inputEl.dataset.prevValue = inputEl.value;
-    } else {
-      inputEl.value = '';
-      inputEl.dataset.prevValue = '';
+      typeMismatch: ({ type }) => type === 'email'
+        ? 'Введите корректный email в формате name@example.com'
+        : 'Данные не соответствуют формату',
     }
   }
 
-  updateAmount(amount) {
-    this.amountInput.value = amount
-    this.amountInput.setAttribute('value',amount)
-    this.imageAmount.innerHTML = `${amount}<span>₽</span>`
-    this.giftAmountPost.value = String(amount).replace(/\D/g, '')
-    this.validateField(this.amountInput)
-    this.validateForm()
+  validateForm() {
+    // Кнопка всегда доступна. Проверяем поля при blur и submit.
+    this.sumbmitBtn?.classList.remove('is-disabled')
   }
 
-  bindEvents() {
-    super.bindEvents()
-    this.form.addEventListener('input', (event) => {
-      if (event.target.required) {
-        this.validateForm()
-      }
-    })
-
-    this.form.addEventListener('change', () => {
-      this.validateForm()
-    })
-    document.addEventListener('DOMContentLoaded', (evt) => this.updateAmount(this.amount.min))
-
-    this.giftAmounts.forEach(el => {
-      el.addEventListener('click', (evt) => {
-        let amount = el.childNodes[0].textContent
-        this.updateAmount(amount)
-      })
-    })
-
-    this.amountInput.addEventListener('input', (evt)=> this.amountMask(evt.target))
-    this.amountInput.addEventListener('blur', (evt)=> this.updateAmount(evt.target.value))
+  validateField(fieldControlElement) {
+    super.validateField(fieldControlElement)
+    return fieldControlElement.validity.valid
   }
 
-  initDom () {
+  onSubmit(event) {
+    // Если номинал не прошёл проверку, gift-card.js уже вернул на этап 2.
+    if (event.defaultPrevented) return
+    super.onSubmit(event)
+  }
+
+  initDom() {
     const ok = super.initDom()
     if (!ok) return false
-    // submit вынесен за пределы формы
-    const formId = this.form.getAttribute('id')
 
-    if (formId) {
-      this.sumbmitBtn =
-        document.querySelector(`button[type="submit"][form="${formId}"]`) ||
-        this.sumbmitBtn
-    }
+    // Кнопка отправки находится за пределами формы.
+    this.sumbmitBtn =
+      document.querySelector('button[type="submit"][form="gift-card-form"]') ||
+      this.sumbmitBtn
 
-    this.amountInput = document.querySelector('.gc-amount__input')
-    this.giftAmounts = document.querySelectorAll('.gift__amounts p')
-    this.imageAmount = document.querySelector('.gift-image-amount')
-    this.giftAmountPost = document.querySelector('#giftcard_amount')
-    // console.log(amountInput)
-    // console.log(giftAmounts)
+    this.validateForm()
     return true
   }
 }
