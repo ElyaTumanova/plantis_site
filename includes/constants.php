@@ -147,6 +147,7 @@ add_action( 'wp_footer', 'plnt_check_site' );
 	$filter_razmer_kashpo_id = 56545; //to be updated
   $filter_podborki_slider_id = 15787;
   $filter_clear_id = 15788;
+  $filter_brands_id = 25819;
 
 
 // } 

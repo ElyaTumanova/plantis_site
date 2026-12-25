@@ -154,6 +154,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     global $filter_gift_id; 
     global $filter_razmer_id;
     global $filter_razmer_kashpo_id;
+    global $filter_brands_id;
 
     $total =  wc_get_loop_prop( 'total' );
     ?>
@@ -182,6 +183,9 @@ if ( ! defined( 'ABSPATH' ) ) {
             echo do_shortcode('[br_filter_single filter_id='.$filter_forma_id.']'); // форма //56541 //12013
             if ( plnt_get_catalog_type() !== 'plants-treez' ) {
               echo do_shortcode('[br_filter_single filter_id='.$filter_materilal_id.']');
+            }
+            if ( plnt_get_catalog_type() !== 'gorshki' ) {
+              echo do_shortcode('[br_filter_single filter_id='.$filter_brands_id.']'); // Бренды для горкшов
             }
             //echo do_shortcode('[br_filter_single filter_id='.$filter_razmer_id.']'); // размер для растений Treez
             //echo do_shortcode('[br_filter_single filter_id='.$filter_volume_id.']'); // Объем //56544 //12016
