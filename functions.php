@@ -54,6 +54,7 @@ require get_template_directory() . '/includes/admin/taxonomy-images/cat-images.p
 require get_template_directory() . '/includes/admin/taxonomy-images/tags-image.php';
 require get_template_directory() . '/includes/admin/product-sale-tag.php';
 require get_template_directory() . '/includes/admin/admin-order-peresadka/admin-order-peresadka.php';
+require get_template_directory() . '/includes/admin/admin-order-gift-card/admin-order-gift-card.php';
 require get_template_directory() . '/includes/admin/accounting-tools/pa-tables-debug.php';
 
 
