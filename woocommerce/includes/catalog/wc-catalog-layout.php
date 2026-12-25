@@ -184,7 +184,7 @@ if ( ! defined( 'ABSPATH' ) ) {
             if ( plnt_get_catalog_type() !== 'plants-treez' ) {
               echo do_shortcode('[br_filter_single filter_id='.$filter_materilal_id.']');
             }
-            if ( plnt_get_catalog_type() !== 'gorshki' ) {
+            if ( plnt_get_catalog_type() === 'gorshki' ) {
               echo do_shortcode('[br_filter_single filter_id='.$filter_brands_id.']'); // Бренды для горкшов
             }
             //echo do_shortcode('[br_filter_single filter_id='.$filter_razmer_id.']'); // размер для растений Treez
